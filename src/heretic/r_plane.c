@@ -45,6 +45,21 @@ short openings[MAXOPENINGS], *lastopening;
 // floorclip starts out SCREENHEIGHT
 // ceilingclip starts out -1
 //
+/* hobicom: 1 フレームの初めに消す表は帯の列だけ消す。3D を縦の帯に分けて描くときの、いま描く帯 [hb_x0, hb_x1) (hobicom/r_strip.c)。
+ * 帯が全部なら元と同じ (0 / viewwidth) */
+#ifdef HOBICOM
+extern int hb_x0, hb_x1;
+#define HB_LEFT  hb_x0
+#define HB_RIGHT (hb_x1 < viewwidth ? hb_x1 : viewwidth)
+#else
+#define HB_LEFT  0
+#define HB_RIGHT viewwidth
+#endif
+
+#ifdef HOBICOM
+extern int hb_colstride;      /* r_draw.c: 縦 1 列で次の行へ進む量 */
+#endif
+
 short floorclip[SCREENWIDTH];
 short ceilingclip[SCREENWIDTH];
 
@@ -188,7 +203,7 @@ void R_ClearPlanes(void)
 //
 // opening / clipping determination
 //      
-    for (i = 0; i < viewwidth; i++)
+    for (i = HB_LEFT; i < HB_RIGHT; i++)
     {
         floorclip[i] = viewheight;
         ceilingclip[i] = -1;
@@ -200,7 +215,11 @@ void R_ClearPlanes(void)
 //
 // texture calculation
 //
+#ifdef HOBICOM
+    memset(cachedheight, 0, viewheight * sizeof(cachedheight[0]));     /* hobicom: R_MapPlane は y < viewheight */
+#else
     memset(cachedheight, 0, sizeof(cachedheight));
+#endif
     angle = (viewangle - ANG90) >> ANGLETOFINESHIFT;    // left to right mapping
 
     // scale will be unit scale at SCREENWIDTH/2 distance
@@ -255,7 +274,11 @@ visplane_t *R_FindPlane(fixed_t height, int picnum,
     check->special = special;
     check->minx = SCREENWIDTH;
     check->maxx = -1;
+#ifdef HOBICOM
+    memset(check->top + HB_LEFT, 0xff, HB_RIGHT - HB_LEFT);
+#else
     memset(check->top, 0xff, sizeof(check->top));
+#endif
     return (check);
 }
 
@@ -315,7 +338,11 @@ visplane_t *R_CheckPlane(visplane_t * pl, int start, int stop)
     pl = lastvisplane++;
     pl->minx = start;
     pl->maxx = stop;
+#ifdef HOBICOM
+    memset(pl->top + HB_LEFT, 0xff, HB_RIGHT - HB_LEFT);
+#else
     memset(pl->top, 0xff, sizeof(pl->top));
+#endif
 
     return pl;
 }
@@ -435,7 +462,11 @@ void R_DrawPlanes(void)
                     do
                     {
                         *dest = dc_source[frac];
+#ifdef HOBICOM
+                        dest += hb_colstride;
+#else
                         dest += SCREENWIDTH;
+#endif
                         frac += fracstep;
                     }
                     while (count--);

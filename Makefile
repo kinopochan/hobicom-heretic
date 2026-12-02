@@ -28,11 +28,17 @@ CMN_CFLAGS = $(CFLAGS) -w -I src
 # Heretic は .h で宣言だけの変数の重なり (gametic など) を共通のブロックにまとめる前提 (昔の gcc の既定) なので -fcommon
 HTC_CFLAGS = $(CFLAGS) -w -fcommon -I src/heretic -I src -I hobicom/compat
 HB_CFLAGS  = $(CFLAGS) -Wall -Wextra -Wno-unused-parameter -I src
+# ほびこん側で Heretic のヘッダを使う物 (layers.c / smp.c / r_hbsmp.c / render_copies.c)
+HBH_CFLAGS = $(HB_CFLAGS) -I src/heretic -I hobicom
+# 描画のファイルは -fno-common: 変数を .bss.名前 の節に置く (複製の .bss を CPU 専用メモリへ振り分ける、
+# 複製で元の物を見る変数の定義を弱くする。どちらも「共通」の形ではできない)
+RENDER_FILES = r_bsp r_segs r_plane r_things r_draw r_main
 
 B        ?= build
 
-# 3D と 2D をレイヤに分ける (hobicom/layers.c) ために包む関数
-LAYER_WRAP = R_InitBuffer R_RenderPlayerView R_DrawViewBorder R_DrawTopBorder
+# 3D と 2D をレイヤに分ける (hobicom/layers.c)、複数 CPU で描く (hobicom/smp.c) ために包む関数
+LAYER_WRAP = R_InitBuffer R_RenderPlayerView R_DrawViewBorder R_DrawTopBorder R_ExecuteSetViewSize \
+             W_CacheLumpNum W_CacheLumpName W_ReleaseLumpNum W_ReleaseLumpName
 LDFLAGS  = $(ARCH) -nostartfiles -T $(B)/heretic.ld -Wl,--gc-sections -Wl,--no-warn-rwx-segments \
            $(foreach f,$(LAYER_WRAP),-Wl,--wrap=$(f))
 # fpu_hw.S / div_hw.S は libgcc の浮動小数 / 32bit 割り算を横取りするので -lgcc より前
@@ -47,7 +53,15 @@ HTC_SRC = $(filter-out deh_% heretic_icon,$(basename $(notdir $(wildcard src/her
 
 CMN_OBJ  = $(addprefix $(B)/cmn/, $(addsuffix .o, $(CMN_SRC)))
 HTC_OBJ  = $(addprefix $(B)/htc/, $(addsuffix .o, $(HTC_SRC)))
-SYS_OBJ  = $(B)/crt0_ddr3.o $(B)/fpu_hw.o $(B)/div_hw.o $(B)/syscalls.o $(B)/compat.o $(B)/layers.o
+SYS_OBJ  = $(B)/crt0_ddr3.o $(B)/fpu_hw.o $(B)/div_hw.o $(B)/syscalls.o $(B)/compat.o $(B)/layers.o \
+           $(B)/r_strip.o $(B)/r_hbsmp.o $(B)/smp.o $(B)/render_copies.o $(COPY_OBJ)
+
+# ---- 描画の複製 (複数 CPU で 3D の帯を描く、hobicom/smp.c) ----
+# 描画のファイルを ld -r で 1 つにまとめ、中で定義している名前に hbK_ を付けた複製を K = 0..NCOPIES-1 作る
+# (CPU K が使う。描画の途中の状態 = グローバル変数が CPU ごとになる。C は書き換えない)
+NCOPIES  = 16
+RENDER_SET = $(addprefix $(B)/htc/, $(addsuffix .o, $(RENDER_FILES))) $(B)/cmn/m_fixed.o $(B)/r_strip.o $(B)/r_hbsmp.o
+COPY_OBJ = $(foreach k,$(shell seq 0 $$(($(NCOPIES) - 1))),$(B)/render_$(k).o)
 
 all: $(B)/HERETIC.SYS
 headless: $(B)/HTICHL.SYS
@@ -58,7 +72,32 @@ $(B)/cmn/%.o: src/%.c
 
 $(B)/htc/%.o: src/heretic/%.c
 	@mkdir -p $(dir $@)
-	$(CC) $(HTC_CFLAGS) -c $< -o $@
+	$(CC) $(HTC_CFLAGS) $(if $(filter $*,$(RENDER_FILES)),-fno-common) -c $< -o $@
+
+$(B)/r_strip.o: hobicom/r_strip.c
+	@mkdir -p $(B)
+	$(CC) $(HB_CFLAGS) -c $< -o $@
+
+$(B)/r_hbsmp.o: hobicom/r_hbsmp.c
+	@mkdir -p $(B)
+	$(CC) $(HBH_CFLAGS) -c $< -o $@
+
+$(B)/smp.o: hobicom/smp.c hobicom/hb.h hobicom/render_copies.h
+	@mkdir -p $(B)
+	$(CC) $(HBH_CFLAGS) -c $< -o $@
+
+$(B)/render_all.o: $(RENDER_SET)
+	sh-elf-ld -r -o $@ $(RENDER_SET)
+
+$(B)/render_%.o: $(B)/render_all.o hobicom/mkcopies.sh
+	sh hobicom/mkcopies.sh copy $< $* $@
+
+$(B)/render_copies.c: hobicom/mkcopies.sh Makefile
+	@mkdir -p $(B)
+	sh hobicom/mkcopies.sh table $(NCOPIES) > $@
+
+$(B)/render_copies.o: $(B)/render_copies.c hobicom/render_copies.h
+	$(CC) $(HBH_CFLAGS) -c $< -o $@
 
 $(B)/syscalls.o: hobicom/syscalls.c
 	@mkdir -p $(B)
@@ -66,7 +105,7 @@ $(B)/syscalls.o: hobicom/syscalls.c
 
 $(B)/layers.o: hobicom/layers.c hobicom/hb.h
 	@mkdir -p $(B)
-	$(CC) $(HB_CFLAGS) -c $< -o $@
+	$(CC) $(HBH_CFLAGS) -c $< -o $@
 
 $(B)/compat.o: hobicom/compat.c
 	@mkdir -p $(B)

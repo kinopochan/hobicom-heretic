@@ -182,13 +182,26 @@ void R_ClipPassWallSegment(int first, int last)
 ====================
 */
 
+#ifdef HOBICOM
+extern int hb_x0, hb_x1;          /* hobicom/r_strip.c: いま描く帯 [hb_x0, hb_x1) */
+#endif
+
 void R_ClearClipSegs(void)
 {
+#ifdef HOBICOM
+    /* hobicom: 帯の外を最初から塞いでおく (帯の外の壁は描かず、BSP の木も早めに捨てられる) */
+    solidsegs[0].first = -0x7fffffff;
+    solidsegs[0].last = hb_x0 - 1;
+    solidsegs[1].first = hb_x1 < viewwidth ? hb_x1 : viewwidth;
+    solidsegs[1].last = 0x7fffffff;
+    newend = solidsegs + 2;
+#else
     solidsegs[0].first = -0x7fffffff;
     solidsegs[0].last = -1;
     solidsegs[1].first = viewwidth;
     solidsegs[1].last = 0x7fffffff;
     newend = solidsegs + 2;
+#endif
 }
 
 

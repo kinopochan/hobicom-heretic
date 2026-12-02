@@ -54,6 +54,15 @@ byte *dc_source;                // first pixel in a column (possibly virtual)
 
 int dccount;                    // just for profiling
 
+/* hobicom: 縦 1 列を描くとき次の行へ進む量。元は SCREENWIDTH (320) の決め打ち。複数 CPU で描くとき、各 CPU は
+ * 帯の幅のバッファに描くので、描画の複製ごとに帯の幅にする (hobicom/r_hbsmp.c)。行の頭は ylookup で決まる */
+#ifdef HOBICOM
+int hb_colstride = SCREENWIDTH;
+#define HB_COLSTRIDE hb_colstride
+#else
+#define HB_COLSTRIDE SCREENWIDTH
+#endif
+
 void R_DrawColumn(void)
 {
     int count;
@@ -77,7 +86,7 @@ void R_DrawColumn(void)
     do
     {
         *dest = dc_colormap[dc_source[(frac >> FRACBITS) & 127]];
-        dest += SCREENWIDTH;
+        dest += HB_COLSTRIDE;
         frac += fracstep;
     }
     while (count--);
@@ -107,7 +116,7 @@ void R_DrawColumnLow(void)
     do
     {
         *dest = dc_colormap[dc_source[(frac >> FRACBITS) & 127]];
-        dest += SCREENWIDTH;
+        dest += HB_COLSTRIDE;
         frac += fracstep;
     }
     while (count--);
@@ -146,7 +155,7 @@ void R_DrawTLColumn(void)
             tinttable[((*dest) << 8) +
                       dc_colormap[dc_source[(frac >> FRACBITS) & 127]]];
 
-        dest += SCREENWIDTH;
+        dest += HB_COLSTRIDE;
         frac += fracstep;
     }
     while (count--);
@@ -186,7 +195,7 @@ void R_DrawTranslatedColumn(void)
     do
     {
         *dest = dc_colormap[dc_translation[dc_source[frac >> FRACBITS]]];
-        dest += SCREENWIDTH;
+        dest += HB_COLSTRIDE;
         frac += fracstep;
     }
     while (count--);
@@ -218,7 +227,7 @@ void R_DrawTranslatedTLColumn(void)
                           +
                           dc_colormap[dc_translation
                                       [dc_source[frac >> FRACBITS]]]];
-        dest += SCREENWIDTH;
+        dest += HB_COLSTRIDE;
         frac += fracstep;
     }
     while (count--);

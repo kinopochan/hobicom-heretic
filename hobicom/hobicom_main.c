@@ -1,6 +1,6 @@
 /* hobicom_main.c -- ほびこん用の doomgeneric のバックエンド (Heretic)。DG_* と main
  *
- * doom-hobicom の hobicom/doomgeneric_hobicom.c から写して簡単にした物 (まだ複数 CPU で描かない)。
+ * doom-hobicom の hobicom/doomgeneric_hobicom.c から写した物。3D を複数 CPU で描くのは smp.c。
  *
  *   普通 (既定)   3D はレイヤ 0、2D (ステータスバー・メッセージ・メニュー・タイトル・枠など) はレイヤ 1
  *                (手前、インデックス 0 = 透明)。どちらも 8bpp、パレットは両方のレイヤに同じ 256 色。
@@ -39,6 +39,8 @@ typedef volatile uint32_t vu32;
 #define FB_H   240u
 #define BAND   ((FB_H - SCR_H) / 2u)                /* 上下の帯 20 行 */
 
+struct hb_stat hb_stat;           /* 1 フレームの内訳 (表示なし版は数えるだけで出さない) */
+
 extern int gametic;
 extern int viewwindowx, viewwindowy, scaledviewwidth, viewheight;   /* 3D の範囲 (r_draw.c / r_main.c) */
 
@@ -47,7 +49,9 @@ extern int viewwindowx, viewwindowy, scaledviewwidth, viewheight;   /* 3D の範
  * 表示なし: フレームごとのハッシュ (FNV-1a)
  * ====================================================================== */
 static uint8_t buf2d[HB_W * HB_H];                 /* 2D (I_VideoBuffer) */
+static uint8_t asm3d[HB_W * HB_H] __attribute__((aligned(16)));   /* 複数 CPU の 3D の組み上げ先 */
 unsigned char *DG_VideoBuffer(void) { return buf2d; }
+unsigned char *hb_3d_base(void) { return asm3d; }
 
 void hb_clear2d_view_start(void)
 {
@@ -73,9 +77,28 @@ void DG_DrawFrame(void)
     unsigned int i;
     hb_composite(comp, hb_rendered);
     for (i = 0; i < HB_W * HB_H; i++) { hash ^= comp[i]; hash *= 16777619u; }
-    hb_rendered = 0;
+    hb_rendered = hb_3d_done = 0;
     frames++;
-    if ((frames % 500u) == 0) printf("F %lu %08lx\n", (unsigned long)frames, (unsigned long)hash);
+    {   /* -hbdump N: N 枚目の合成した絵 (320x200、パレットの番号) を SD の /FRAME.RAW に書く (絵の違いを調べる用) */
+        static int dumpf = -1;
+        if (dumpf < 0) {
+            int a = M_CheckParmWithArgs("-hbdump", 1);
+            dumpf = a ? atoi(myargv[a + 1]) : 0;
+        }
+        if (dumpf && frames == (uint32_t)dumpf) {
+            FILE *fp = fopen("/FRAME.RAW", "wb");
+            if (fp) { fwrite(comp, 1, sizeof(comp), fp); fclose(fp); }
+        }
+    }
+    {   /* -hbhashevery N: N フレームごとにハッシュを出す (既定 500。違い始めるフレームを探す用) */
+        static int every = -1;
+        if (every < 0) {
+            int a = M_CheckParmWithArgs("-hbhashevery", 1);
+            every = a ? atoi(myargv[a + 1]) : 500;
+            if (every < 1) every = 500;
+        }
+        if ((frames % (uint32_t)every) == 0) printf("F %lu %08lx\n", (unsigned long)frames, (unsigned long)hash);
+    }
 }
 
 void DG_SleepMs(uint32_t ms) { fake_ms += ms; }
@@ -123,6 +146,7 @@ static uint8_t fbmask[FB_W * FB_H] __attribute__((aligned(16)));   /* レイヤ 
 static int back;                  /* 次に DMA で書く方 (表示中でも予約中でもない) */
 
 unsigned char *DG_VideoBuffer(void) { return work2d; }
+unsigned char *hb_3d_base(void) { return fb3d[back] + BAND * FB_W; }
 
 /* ---- 帰線の割り込みで表示を切り替える / 縦 1.2 倍 (doom-hobicom と同じ) ----
  * BASE と CTRL はラインごとのフェッチ開始で効く (帰線を待たない) ので、帰線の割り込み (ベクタ 0x40) の中で書く。
@@ -168,6 +192,12 @@ void __attribute__((interrupt_handler)) raster_isr(void)
     y = 6u * k + 2u;
     LINECMP = y < FB_H ? y : FB_H;    /* 240 = 一致しない (このフレームはおしまい) */
 }
+/* 1ms: 時計を共有メモリへ写す (hb.h の HB_CLOCK。CPU1 以降が帯を描き終えた時刻に使う) */
+void __attribute__((interrupt_handler)) tick_isr(void)
+{
+    IRQ_PEND = 0x02u;
+    HB_CLOCK = TMR_US;
+}
 void __attribute__((interrupt_handler)) stub_isr(void) { }
 #pragma GCC reset_options
 
@@ -192,10 +222,13 @@ static void irq_init(void)
     for (i = 0; i < 0x40u; i++) vectab[i] = cur[i];
     for (i = 0x40u; i < 256u; i++) vectab[i] = (uint32_t)&stub_isr;
     vectab[0x40] = (uint32_t)&vbl_isr;
+    vectab[0x41] = (uint32_t)&tick_isr;
     vectab[0x43] = (uint32_t)&raster_isr;
     __asm__ volatile ("ldc %0, vbr" : : "r"(vectab));
-    IRQ_PEND = 0x11u;
-    IRQ_ENABLE |= stretch ? 0x11u : 0x01u;
+    HB_CLOCK = TMR_US;
+    hb_clock_on = 1;
+    IRQ_PEND = 0x13u;
+    IRQ_ENABLE |= stretch ? 0x13u : 0x03u;                  /* vblank と 1ms (とラスタ) を足す */
     __asm__ volatile ("stc sr, %0" : "=r"(sr));
     irq_restore(sr & ~0xF0u);                               /* IMASK = 0 */
 }
@@ -204,8 +237,8 @@ static void irq_init(void)
 static void irq_stop(void)
 {
     irq_mask();
-    IRQ_ENABLE &= ~0x11u;
-    IRQ_PEND = 0x11u;
+    IRQ_ENABLE &= ~0x13u;
+    IRQ_PEND = 0x13u;
     LINECMP = FB_H;
     __asm__ volatile ("ldc %0, vbr" : : "r"(vbr0));
 }
@@ -223,14 +256,40 @@ void hb_clear2d_view_wait(void) { while (DMA_STATUS & 1u) { } }
 
 /* 終わるとき (timedemo の結果、I_Error など) はレイヤを消して、テキスト面 (stdout / stderr の出先) だけを
  * 黒地で見せる。実機は UART を読む手段が無いので、結果はテキスト面で読む */
-static uint32_t frames_drawn, first_frame_ms;
+static uint32_t frames_drawn, first_frame_ms, first_frame_us;
+/* 1 回描くまでにゲームが進んだティックの数ごとのフレーム数 (2 枚目から)。0 = 同じ場面の描き直し、1 = 毎ティック
+ * 描けた、2 以上 = コマ落ち */
+static uint32_t tpf[4];
+static int tpf_last;
+
+/* 1 フレームあたりの ms (小数 1 桁) */
+static void put_ms(const char *name, uint32_t us, uint32_t n)
+{
+    uint32_t per = n ? (uint32_t)(((uint64_t)us + n / 20u) * 10u / n / 1000u) : 0;   /* 0.1 ms */
+    printf(" %s %lu.%lu", name, (unsigned long)(per / 10u), (unsigned long)(per % 10u));
+}
 
 static void show_text_only(void)
 {
+    uint32_t n = frames_drawn > 1 ? frames_drawn - 1 : 0;   /* 測ったのは 2 枚目からのフレーム */
+    uint32_t all = TMR_US - first_frame_us;
+    uint32_t known = hb_stat.render + hb_stat.wait3d + hb_stat.draw + hb_stat.idle;
     irq_stop();
     GCOM[0] = 0;
     printf("hb: %d tics, %lu frames in %lu ms\n", gametic, (unsigned long)frames_drawn,
            (unsigned long)(iocs_gettick() - first_frame_ms));
+    /* 1 フレームの内訳 (CPU0)。other = ゲームを進める・2D を描くなど */
+    printf("hb ms/frame:");
+    put_ms("all", all, n);
+    put_ms("3d", hb_stat.render, n);
+    put_ms("wait3d", hb_stat.wait3d, n);
+    put_ms("draw", hb_stat.draw, n);
+    put_ms("idle", hb_stat.idle, n);
+    put_ms("other", all > known ? all - known : 0, n);
+    printf("\n");
+    printf("hb tics/frame: 0 %lu / 1 %lu / 2 %lu / 3+ %lu\n", (unsigned long)tpf[0],
+           (unsigned long)tpf[1], (unsigned long)tpf[2], (unsigned long)tpf[3]);
+    hb_smp_report(n);
 }
 
 static void layer_init(int n, uint8_t *buf)
@@ -273,10 +332,19 @@ void DG_DrawFrame(void)
 {
     int with3d = hb_rendered;
     uint32_t ctrl, sr;
+    uint32_t t = TMR_US, w0 = hb_stat.wait3d;
     int i;
 
-    if (!frames_drawn++)
+    if (!frames_drawn++) {        /* 内訳はここから数える (最初の絵を出すまでの読み込みなどを入れない) */
         first_frame_ms = iocs_gettick();
+        first_frame_us = t;
+        memset(&hb_stat, 0, sizeof(hb_stat));
+        hb_smp_stat_reset();
+    } else {
+        int d = gametic - tpf_last;
+        tpf[d < 3 ? d : 3]++;
+    }
+    tpf_last = gametic;
     if (!text_cleared) {          /* 起動のログはテキスト面 (画面の一番手前) に出ているので、絵が出たら消す */
         iocs_cls();
         text_cleared = 1;
@@ -291,7 +359,7 @@ void DG_DrawFrame(void)
         }
         palette_changed = false;
     }
-    if (with3d) {
+    if (with3d && !hb_3d_done) {   /* 複数 CPU で描いたフレームは、各 CPU がもう送ってある (smp.c) */
         /* CPU 専用メモリの 3D の範囲を、裏の画面の同じ場所へ (ワードコピー、色キーなし)。待つのは下で 2D と
          * まとめて: 次のフレームを CPU 専用メモリに描き始める前に読み終わっていること */
         uint32_t off = (uint32_t)viewwindowy * FB_W + (uint32_t)viewwindowx;
@@ -313,6 +381,7 @@ void DG_DrawFrame(void)
     DMA_KEYCOL  = 0;
     DMA_CTRL    = (2u << 1) | 1u;
     while (DMA_STATUS & 1u) { }
+    hb_smp_wait();                /* 複数 CPU: ほかの CPU が帯を送り終わるのを待つ (CPU0 はその間に 2D を描いた) */
     ctrl = with3d ? CTRL_3D_2D : CTRL_2D_ONLY;
     if (!stretch)
         ctrl |= CTRL_MASK;        /* 等倍のときは上下の帯をレイヤ 2 で塞ぐ */
@@ -323,13 +392,16 @@ void DG_DrawFrame(void)
     for (i = 0; i < NFB && (i == shown || i == back); i++) { }
     back = i;
     irq_restore(sr);
-    hb_rendered = 0;
+    hb_rendered = hb_3d_done = 0;
+    if (frames_drawn > 1)
+        hb_stat.draw += TMR_US - t - (hb_stat.wait3d - w0);
 }
 
 void DG_SleepMs(uint32_t ms)
 {
-    uint32_t t0 = iocs_gettick();
+    uint32_t t0 = iocs_gettick(), t = TMR_US;
     while (iocs_gettick() - t0 < ms) { }
+    hb_stat.idle += TMR_US - t;
 }
 
 uint32_t DG_GetTicksMs(void) { return iocs_gettick(); }

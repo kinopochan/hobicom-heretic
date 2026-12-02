@@ -5,8 +5,8 @@ Raven Software の **Heretic**（1994）を、ほびこん（SH-2）で動かす
 画面・入力などのつなぎは、同じほびこん向けの DOOM の移植（doom-hobicom）から写した。
 
 **いまの状態（2026-12-02）: 段階 1。CPU 1 個で、シェアウェア版（第 1 話）のタイトル・デモ再生・
-メニュー・新しいゲーム・セーブ・ロードが実機でも動く。timedemo は約 8.6 fps（1 CPU）。** 3D と 2D は別のレイヤに分けた（複数 CPU で描く準備）。
-音・複数 CPU で描くのはまだ。
+メニュー・新しいゲーム・セーブ・ロードが実機でも動く。timedemo は約 8.6 fps（1 CPU）。**
+3D を複数 CPU で縦の帯に分けて描くところまで作った（QEMU で確かめた。実機の速さはまだ）。音はまだ。
 
 ## 組み方
 
@@ -103,6 +103,35 @@ qemu-system-sh4eb -M hobicom -bios sdboot.bin \
 - doom-hobicom で入れた変更（`HOBICOM`）はそのまま: 描くバッファはバックエンドが決める、`d_loop.c` の「同じ場面を描き直さない」、
   `m_config.c` のセーブのディレクトリ（`SAVEGAME`）、`i_system.c` のゾーン 64MB
 
+### 複数 CPU で 3D を描く（doom-hobicom から写した）
+
+DOOM の移植と同じ形。工夫とハマったことは doom-hobicom の `docs/hobicom-smp-tips.md`。
+
+- 3D を縦の帯に分け、CPU k（CPU0 も）が帯 k を描く（`hobicom/smp.c`）。帯の幅は前のフレームの各 CPU の時間から決め直す
+  （`-hbnobal` で等分のまま）。`-hbcpus N` で描く CPU の数を減らせる
+- **描画の状態を CPU ごとに**: 描画のファイル（`r_bsp` / `r_segs` / `r_plane` / `r_things` / `r_draw` / `r_main` / `m_fixed`、
+  `hobicom/r_strip.c` / `r_hbsmp.c`）を `ld -r` でまとめ、中で定義している名前に `hbK_` を付けた複製を 16 個作る
+  （`hobicom/mkcopies.sh`）。C は書き換えない。複製の `.bss`（大きい表を除く約 15KB）は CPU k の専用メモリへ（`heretic.ld.S` の `.iramK`）
+- **複製でも元の変数を見せる物**（DOOM には無かった）: 描画のファイルで定義していて、ゲームの側が書き、描画の側が読む変数。
+  複製で名前を付け替えると、複製はいつまでも古い値を見る。描画のファイルの変数のうち描画の外から使われている物を
+  `nm` で洗い出して、2 つが当たった:
+  - `skytexture`（空。`g_game.c` が面ごとに書く）
+  - `screenblocks`（画面の大きさ。メニューと設定ファイルが書き、`R_SetupFrame` が毎フレーム読む（上下を見るときの中心の高さ））
+
+  `mkcopies.sh` の `SHARED` に並べ、名前を付け替えずに複製の中の定義を弱く（weak）する（元の強い定義が使われる）。
+  そのため描画のファイルは `-fno-common` で組む（「共通」の形の変数は弱くできないし、`.bss.名前` の節にならない）
+- **複数 CPU のときに CPU0 が代わりにやること**（`hobicom/layers.c`）: 元の `R_RenderPlayerView` が動かないので、その中の
+  `R_SetupFrame` がやっていた「画面の枠を描く」と「`viewx` / `viewy` / `viewangle` を入れる（音の位置に使う）」。
+  複製の中の枠の印は別物でいつも偽なので、複製が枠を描くことはない
+- 描画のファイルの変更（`HOBICOM`）: 帯の外を最初から塞ぐ（`r_bsp.c`）、物体と武器を帯で切る（`r_things.c`）、
+  「この sector の物体はもう足した」の印を複製ごとの配列に（`r_things.c`）、床・天井の表を消すのは帯の列だけ（`r_plane.c`）、
+  縦 1 列で次の行へ進む量を複製ごとに（`r_draw.c` の柱と、**`r_plane.c` の空**。Heretic は空を `R_DrawPlanes` の中で直接描く）
+- 絵の読み込み: CPU1 以降は SD もゾーンも触れないので、`W_CacheLumpNum` を包んで読み込み済みならそのまま返し、
+  読むときは `PU_STATIC`（捨てない）。複数 CPU で描く前に床・物体・壁を全部読む（QEMU で約 0.1 秒）
+- CPU0 の 1ms の割り込み（ベクタ 0x41）が共有メモリに時計を写す（CPU1 以降はタイマーが見えない。帯の幅の調整に使う）
+- 終わると UART とテキスト面に `hb ms/frame: all / 3d / wait3d / draw / idle / other`、`hb tics/frame`、CPU ごとの
+  `ms to finish / last% / early% / width`
+
 ### バックエンド `hobicom/hobicom_main.c`
 
 doom-hobicom の `hobicom/doomgeneric_hobicom.c` から写して簡単にした（まだ複数 CPU で描かない）。
@@ -133,7 +162,8 @@ doom-hobicom の `hobicom/doomgeneric_hobicom.c` から写して簡単にした�
 |---|---|
 | `src/*.c` / `src/*.h` | `doomgeneric/` の共通部分 |
 | `hobicom/hobicom_main.c` | `hobicom/doomgeneric_hobicom.c`（画面の切り替え・縦 1.2 倍・キー・スタック・引数のファイル） |
-| `hobicom/layers.c` / `hobicom/hb.h` | `hobicom/layers.c` / `hobicom/hb.h`（帯に分ける部分と wipe を除いた。枠の 2 つを足した） |
+| `hobicom/layers.c` / `hobicom/hb.h` | `hobicom/layers.c` / `hobicom/hb.h`（wipe を除いた。枠の 2 つと、複数 CPU のときに CPU0 が代わりにやることを足した） |
+| `hobicom/smp.c` / `r_hbsmp.c` / `r_strip.c` / `mkcopies.sh` / `render_copies.h` | 同じ名前のファイル（`r_hbsmp.c` はスペクターのゆらぎを除き空の初期化を足した、`mkcopies.sh` は `SHARED` を足した） |
 | `hobicom/syscalls.c` | `hobicom/syscalls.c`（そのまま） |
 | `hobicom/heretic.ld.S` | `hobicom/doom.ld.S`（`.fasttext` と `.iramK` を除いた） |
 
@@ -150,9 +180,30 @@ doom-hobicom の `hobicom/doomgeneric_hobicom.c` から写して簡単にした�
   ハッシュが同じ .SYS どうしでしか比べられないのは、絵の読み違い（DOOM の「既知のずれ」）があるときだけで、ここでは同じになった
 - 画面あり: 普通の大きさ、小さくした画面（枠）、全画面（ステータスバーの代わりの数字）、自動地図
 
+### 複数 CPU で 3D を描く（2026-12-02、QEMU）
+
+- 表示なしの `-timedemo demo1` が 1 CPU / 8 CPU（`-smp 8`）とも最後まで回る。CPU1 以降が読み込み済みでない絵に当たった回数は 0
+- `-hbstripcheck N`（毎フレーム「分けずに描く」と「N 本 / 複数 CPU で描く」を両方描いて違う画素を数える。いちばん違った
+  フレームの両方の絵を SD の `/CHKFULL.RAW` / `/CHKSTRIP.RAW` に書く）:
+
+  | 描き方 | 違いのあったフレーム | 違う画素（合計） | 1 フレームの最大 |
+  |---|---|---|---|
+  | 1 CPU、4 本の帯 | 2726 / 2734 | 4,166,351 | 6,001 |
+  | 8 CPU | 2726 / 2734 | 5,672,635 | 7,092 |
+
+  違いは**いちばん左の帯より右の床と天井だけ**（いちばん違ったフレームの絵を取り出して確かめた）。DOOM と同じく、床・天井は
+  行の左端でテクスチャの位置を計算し直す（`R_MapPlane`）ので、行が帯で切れると丸めの分だけ 1 テクセルずれる。並べても見分けは
+  つかない。壁・物体・武器・空は 1 画素も違わない。DOOM（4 本で 1,327,318）より多いのは Heretic の床の模様が細かいからと見ている
+- 画面あり（8 CPU）: メニュー、ゲーム、画面を小さくしたとき（枠）、全画面
+- 1 CPU の表示なしのハッシュは、レイヤに分けた版（`6dcf3c22`）から `b3526895` に変わった。1 フレームごとのハッシュと絵を
+  比べると、2203 枚目の 1 画素（範囲の外を読んだ所に、プログラムの大きさで変わるメモリの中身が混ざる。doom-hobicom の README の
+  「ハッシュは同じ .SYS どうしでしか比べられない」）だけで、2600 枚目は同じ。デモの進み方はずれていない
+- 調べる用に足した物（表示なし版）: `-hbhashevery N`（N フレームごとにハッシュ）、`-hbdump N`（N 枚目の絵を SD の `/FRAME.RAW` に）
+
 ## 確かめたこと（2026-12-02、実機）
 
 - 起動してデモが再生される。キーボードで操作でき、セーブとロードも動く。FC パッドはまだ試していない
+- レイヤに分けた版: 画面の大きさを変える、全画面、自動地図
 
 | 日付 | 環境 | 結果 |
 |---|---|---|
@@ -165,8 +216,8 @@ DOOM の移植の同じ形の版（`.fasttext` なし、freedoom2 demo1）は 6.
 
 1. デモが一周するか、FC パッド
 2. デモが原作と同じに再生されているかを確かめる（ほかの機械で同じソースを組んで、終わりのプレイヤーの位置などを比べる）
-3. 実機でレイヤに分けた版を確かめる（timedemo の fps、画面の大きさを変える、全画面、自動地図）。レベルの終わりの集計画面
-4. 複数 CPU で 3D を縦の帯に分けて描く（`r_*.c` を複製する形。半透明の物体・流れる床が帯で崩れないか）
+3. レベルの終わりの集計画面（パッチの幅のエンディアンを直した所）
+4. 実機で複数 CPU の速さを測る（timedemo / playdemo）。DOOM と同じく描画の中心を共有メモリに置く（`.fasttext`）か
 5. 効果音（DOOM の `sound.c` の形）、音楽（まず OPLL、そのあと dbopl で原作の AdLib の音色に）
 6. 設定ファイルの名前: 起動のログが `saving config in .heretic.cfg` と言う（設定のディレクトリ `.` と `heretic.cfg` が `/` 無しでつながる）。
    8.3 名で保存できるか確かめる

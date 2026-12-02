@@ -45,6 +45,21 @@ fixed_t pspritescale, pspriteiscale;
 lighttable_t **spritelights;
 
 // constant arrays used for psprite clipping and initializing clipping
+/* hobicom: 3D を縦の帯に分けて描くときの、いま描く帯 [hb_x0, hb_x1) (hobicom/r_strip.c)。
+ * 物体と武器を帯で切る。帯が全部なら元と同じ (0 / viewwidth) */
+#ifdef HOBICOM
+extern int hb_x0, hb_x1;
+#define HB_LEFT  hb_x0
+#define HB_RIGHT (hb_x1 < viewwidth ? hb_x1 : viewwidth)
+#else
+#define HB_LEFT  0
+#define HB_RIGHT viewwidth
+#endif
+#ifdef HOBICOM
+#define HB_MAXSECTORS 8192
+static int hb_secvalid[HB_MAXSECTORS];
+#endif
+
 short negonearray[SCREENWIDTH];
 short screenheightarray[SCREENWIDTH];
 
@@ -530,11 +545,11 @@ void R_ProjectSprite(mobj_t * thing)
 //
     tx -= spriteoffset[lump];
     x1 = (centerxfrac + FixedMul(tx, xscale)) >> FRACBITS;
-    if (x1 > viewwidth)
+    if (x1 > HB_RIGHT)
         return;                 // off the right side
     tx += spritewidth[lump];
     x2 = ((centerxfrac + FixedMul(tx, xscale)) >> FRACBITS) - 1;
-    if (x2 < 0)
+    if (x2 < HB_LEFT)
         return;                 // off the left side
 
 
@@ -560,8 +575,8 @@ void R_ProjectSprite(mobj_t * thing)
         vis->footclip = 0;
     vis->texturemid = vis->gzt - viewz - (vis->footclip << FRACBITS);
 
-    vis->x1 = x1 < 0 ? 0 : x1;
-    vis->x2 = x2 >= viewwidth ? viewwidth - 1 : x2;
+    vis->x1 = x1 < HB_LEFT ? HB_LEFT : x1;
+    vis->x2 = x2 >= HB_RIGHT ? HB_RIGHT - 1 : x2;
     iscale = FixedDiv(FRACUNIT, xscale);
     if (flip)
     {
@@ -613,10 +628,31 @@ void R_AddSprites(sector_t * sec)
     mobj_t *thing;
     int lightnum;
 
+#ifdef HOBICOM
+    /* hobicom: 「この sector の物体はもう足した」の印を、共有の sector_t ではなく描画のファイルの中の配列に。
+     * 複数 CPU で描くとき、描画のファイルは CPU ごとに複製されるので、印も CPU ごと (共有の sector に
+     * 書き合うと、ほかの CPU の validcount とたまたま一致して物体を落とす) */
+    {
+        int sn = sec - sectors;
+        if ((unsigned) sn < HB_MAXSECTORS)
+        {
+            if (hb_secvalid[sn] == validcount)
+                return;
+            hb_secvalid[sn] = validcount;
+        }
+        else
+        {
+            if (sec->validcount == validcount)
+                return;
+            sec->validcount = validcount;
+        }
+    }
+#else
     if (sec->validcount == validcount)
         return;                 // already added
 
     sec->validcount = validcount;
+#endif
 
     lightnum = (sec->lightlevel >> LIGHTSEGSHIFT) + extralight;
     if (lightnum < 0)
@@ -699,12 +735,12 @@ void R_DrawPSprite(pspdef_t * psp)
         tempangle = 0;
     }
     x1 = (centerxfrac + FixedMul(tx, pspritescale) + tempangle) >> FRACBITS;
-    if (x1 > viewwidth)
+    if (x1 > HB_RIGHT)
         return;                 // off the right side
     tx += spritewidth[lump];
     x2 = ((centerxfrac + FixedMul(tx, pspritescale) +
            tempangle) >> FRACBITS) - 1;
-    if (x2 < 0)
+    if (x2 < HB_LEFT)
         return;                 // off the left side
 
 //
@@ -720,8 +756,8 @@ void R_DrawPSprite(pspdef_t * psp)
     {
         vis->texturemid -= PSpriteSY[players[consoleplayer].readyweapon];
     }
-    vis->x1 = x1 < 0 ? 0 : x1;
-    vis->x2 = x2 >= viewwidth ? viewwidth - 1 : x2;
+    vis->x1 = x1 < HB_LEFT ? HB_LEFT : x1;
+    vis->x2 = x2 >= HB_RIGHT ? HB_RIGHT - 1 : x2;
     vis->scale = pspritescale << detailshift;
     if (flip)
     {
@@ -874,7 +910,12 @@ void R_SortVisSprites(void)
 void R_DrawSprite(vissprite_t * spr)
 {
     drawseg_t *ds;
+#ifdef HOBICOM
+    /* hobicom: スタックから外す (複数 CPU で描くときのスタックは CPU 専用メモリの 4KB) */
+    static short clipbot[SCREENWIDTH], cliptop[SCREENWIDTH];
+#else
     short clipbot[SCREENWIDTH], cliptop[SCREENWIDTH];
+#endif
     int x, r1, r2;
     fixed_t scale, lowscale;
     int silhouette;
