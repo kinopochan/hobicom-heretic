@@ -53,7 +53,7 @@ HTC_SRC = $(filter-out deh_% heretic_icon,$(basename $(notdir $(wildcard src/her
 
 CMN_OBJ  = $(addprefix $(B)/cmn/, $(addsuffix .o, $(CMN_SRC)))
 HTC_OBJ  = $(addprefix $(B)/htc/, $(addsuffix .o, $(HTC_SRC)))
-SYS_OBJ  = $(B)/crt0_ddr3.o $(B)/fpu_hw.o $(B)/div_hw.o $(B)/syscalls.o $(B)/compat.o $(B)/layers.o \
+SYS_OBJ  = $(B)/crt0_ddr3.o $(B)/fpu_hw.o $(B)/div_hw.o $(B)/syscalls.o $(B)/compat.o $(B)/layers.o $(B)/fastmem.o \
            $(B)/r_strip.o $(B)/r_hbsmp.o $(B)/smp.o $(B)/render_copies.o $(COPY_OBJ) $(B)/sound.o $(B)/music.o
 
 # ---- 描画の複製 (複数 CPU で 3D の帯を描く、hobicom/smp.c) ----
@@ -107,6 +107,10 @@ $(B)/layers.o: hobicom/layers.c hobicom/hb.h
 	@mkdir -p $(B)
 	$(CC) $(HBH_CFLAGS) -c $< -o $@
 
+$(B)/fastmem.o: hobicom/fastmem.c
+	@mkdir -p $(B)
+	$(CC) $(HB_CFLAGS) -c $< -o $@
+
 $(B)/sound.o: hobicom/sound.c
 	@mkdir -p $(B)
 	$(CC) $(HB_CFLAGS) -c $< -o $@
@@ -151,11 +155,11 @@ $(B)/htichl.elf: $(SYS_OBJ) $(B)/backend_hl.o $(CMN_OBJ) $(HTC_OBJ) $(B)/heretic
 	$(CC) $(LDFLAGS) -o $@ $(SYS_OBJ) $(B)/backend_hl.o $(CMN_OBJ) $(HTC_OBJ) $(LIBS)
 
 $(B)/HERETIC.SYS: $(B)/heretic.elf
-	$(OBJCOPY) -O binary -j .text -j .data $< $@
+	$(OBJCOPY) -O binary -j .text -j .data -j .fast $< $@
 	@ls -l $@
 
 $(B)/HTICHL.SYS: $(B)/htichl.elf
-	$(OBJCOPY) -O binary -j .text -j .data $< $@
+	$(OBJCOPY) -O binary -j .text -j .data -j .fast $< $@
 	@ls -l $@
 
 # SD イメージ (FAT、mksd.sh は名前を 8.3 の大文字にする)

@@ -39,7 +39,12 @@ typedef volatile uint32_t vu32;
 #define FB_H   240u
 #define BAND   ((FB_H - SCR_H) / 2u)                /* 上下の帯 20 行 */
 
-struct hb_stat hb_stat;           /* 1 フレームの内訳 (表示なし版は数えるだけで出さない) */
+/* 共有メモリ (.fast、hobicom/fastmem.c) に置く: 1ms の割り込みが触る物。DDR3 はキャッシュ越しで、複数 CPU で描く間は
+ * 割り込みのたびに読み直しになり、全 CPU で 1 本の DDR3 への道で待たされる */
+#define FAST     __attribute__((section(".fast.data")))
+#define FASTCODE __attribute__((section(".fast.text")))
+
+struct hb_stat hb_stat FAST;      /* 1 フレームの内訳 (表示なし版は数えるだけで出さない) */
 
 extern int gametic;
 extern int viewwindowx, viewwindowy, scaledviewwidth, viewheight;   /* 3D の範囲 (r_draw.c / r_main.c) */
@@ -153,15 +158,15 @@ unsigned char *hb_3d_base(void) { return fb3d[back] + BAND * FB_W; }
  * DG_DrawFrame は予約を置くだけ。予約が切り替わる前に次が来たら、古い方は出さない。
  * 縦 1.2 倍: 200 行を 240 行に。ライン 6k+2 (k = 0..39) のラスタ割り込み (ベクタ 0x43) で SCRY を 1 戻し、
  * 5 行ごとに 1 行を 2 回出す。帰線で SCRY = BAND に戻す。SCRY は VHEIGHT (240) で折り返す */
-static int stretch;
-static volatile int rk;
-static volatile int shown;
-static volatile int flip_idx = -1;
-static volatile uint32_t flip_ctrl;         /* 切り替えるときの CTRL */
-static uint32_t vectab[256] __attribute__((aligned(1024)));
+static int stretch FAST;
+static volatile int rk FAST;
+static volatile int shown FAST;
+static volatile int flip_idx FAST = -1;
+static volatile uint32_t flip_ctrl FAST;   /* 切り替えるときの CTRL */
+static uint32_t vectab[256] __attribute__((aligned(1024), section(".fast.vectab")));   /* 割り込みの表 */
 
 #pragma GCC optimize ("no-delayed-branch")
-void __attribute__((interrupt_handler)) vbl_isr(void)
+void __attribute__((interrupt_handler)) FASTCODE vbl_isr(void)
 {
     int i;
     IRQ_PEND = 0x01u;
@@ -180,7 +185,7 @@ void __attribute__((interrupt_handler)) vbl_isr(void)
         LINECMP = 2u;
     }
 }
-void __attribute__((interrupt_handler)) raster_isr(void)
+void __attribute__((interrupt_handler)) FASTCODE raster_isr(void)
 {
     uint32_t k, y;
     IRQ_PEND = 0x10u;
@@ -197,7 +202,7 @@ void __attribute__((interrupt_handler)) raster_isr(void)
 void hb_sound_tick(void);
 void hb_sound_report(void);
 void hb_music_tick(void);
-void __attribute__((interrupt_handler)) tick_isr(void)
+void __attribute__((interrupt_handler)) FASTCODE tick_isr(void)
 {
     uint32_t t = TMR_US;
     IRQ_PEND = 0x02u;
@@ -206,7 +211,7 @@ void __attribute__((interrupt_handler)) tick_isr(void)
     hb_music_tick();
     hb_stat.isr += TMR_US - t;
 }
-void __attribute__((interrupt_handler)) stub_isr(void) { }
+void __attribute__((interrupt_handler)) FASTCODE stub_isr(void) { }
 #pragma GCC reset_options
 
 static inline uint32_t irq_mask(void)
@@ -548,6 +553,7 @@ __asm__ (
     "    jsr     @r4\n    nop\n    lds.l   @r15+, pr\n    mov.l   @r15+, r0\n    rts\n    mov     r0, r15\n");
 
 static void heretic_main(void) __attribute__((noreturn));
+void fastmem_init(void);
 
 int main(void)
 {
@@ -563,6 +569,7 @@ static void heretic_main(void)
     int argc = 0, n;
     unsigned int i;
 
+    fastmem_init();               /* 割り込みと音のプログラムを共有メモリへ (fastmem.c)。割り込みを入れる前に */
     iocs_cls();
     n = iocs_fs_stat("/HERETIC.ARG");
     if (n > 0) {

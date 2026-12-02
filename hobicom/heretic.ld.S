@@ -1,6 +1,6 @@
 /* heretic.ld -- ほびこん (DDR3) で動く Heretic 用のリンカスクリプト
  *
- * doom-hobicom の hobicom/doom.ld.S から写した (.fasttext はまだ無い)。元は SDK の ddr3.ld。違うところ:
+ * doom-hobicom の hobicom/doom.ld.S から写した。元は SDK の ddr3.ld。違うところ:
  *   - newlib を使うので .init / .fini / .ctors / .dtors / .init_array などを持つ
  *   - スタックを 256KB に (SDK は 32KB)。main は共有メモリのスタックに切り替える (hobicom_main.c)
  *   - スタックの後ろに _end。newlib の malloc は _sbrk (syscalls.c) で _end から
@@ -27,17 +27,27 @@
 /* SECTIONS の中に置くと ld が文法エラーにするので、SECTIONS の後ろで確かめる */
 #define IRAM_CHECK(k) ASSERT(SIZEOF(.iram##k) <= IRAM_DATA_END - IRAM_DATA_OFF, "render copy bss does not fit in CPU RAM")
 
+/* 共有メモリに置く物 (.fast、hobicom/fastmem.c)。1ms の割り込みで動く物: 効果音と曲のファイル全体。
+ * 割り算・浮動小数の補助 (div_hw / fpu_hw / libgcc) は置かない: ほかの CPU の描画も呼ぶ (FixedDiv の 64bit の割り算など) ので、
+ * キャッシュの効かない共有メモリから 8 CPU が命令を読み合うことになる。割り込みが呼ぶのはたまに (曲の音の高さの計算など)。
+ * 音を貯める輪のバッファ (sound.c の ring) は PCM プレイヤが DDR3 から読むので DDR3 に残す。
+ * 中身は DDR3 (.data の後ろ) に積んでおき、起動時に fastmem_init が写す (__fast_lma → __fast_vma、__fast_end まで)。
+ * 割り込みの関数・割り込みの表・割り込みが触る変数は hobicom_main.c が節の名前 (.fast.*) で入れる */
+#define FAST_FILES */sound.o */music.o
+#define FAST_SECS .text .text.* .rodata .rodata.* .data .data.*
+
 ENTRY(_pstart)                    /* --gc-sections の起点 (SDK の crt0_ddr3.S) */
 MEMORY {
     DDR3  (rwx) : ORIGIN = 0x20000000, LENGTH = 512M
+    SHRAM (rwx) : ORIGIN = 0x02030080, LENGTH = 0x9780   /* 0x0203_0080-0x0203_97FF (0x0203_9800- は smp.c の連絡欄) */
 }
 SECTIONS {
     .text : {
         KEEP(*(.text.start))
-        *(.text*)
+        EXCLUDE_FILE(FAST_FILES) *(.text*)
         KEEP(*(.init))
         KEEP(*(.fini))
-        *(.rodata*)
+        EXCLUDE_FILE(FAST_FILES) *(.rodata*)
         . = ALIGN(4);
     } > DDR3
     .data : {
@@ -51,9 +61,23 @@ SECTIONS {
         KEEP(*(.fini_array))
         __fini_array_end = .;
         KEEP(*(.ctors)) KEEP(*(.dtors))
-        *(.data*)
+        EXCLUDE_FILE(FAST_FILES) *(.data*)
         . = ALIGN(4);
     } > DDR3
+    /* 共有メモリに置く物 (上の FAST_FILES と、hobicom_main.c の .fast.*)。.bss も中身 (0) ごと積んで写す */
+    .fast : {
+        __fast_vma = .;
+        *(.fast.vectab)
+        *(.fast .fast.*)
+        /* ファイルごとに書く (FAST_FILES(節) と書くと、最後のファイル以外は「全部の節」になる) */
+        */sound.o(FAST_SECS) */music.o(FAST_SECS)
+        */sound.o(.bss.ch .bss.wpos .bss.last_play .bss.running .bss.pk_* .bss.use_prefix .bss.use_libsamplerate)
+        */music.o(.bss .bss.*)
+        . = ALIGN(4);
+        __fast_end = .;
+    } > SHRAM AT> DDR3
+    __fast_lma = LOADADDR(.fast);
+    ASSERT(__fast_end <= 0x02039800, "fast section overflows into smp.c control area")
     .bss (NOLOAD) : {
         . = ALIGN(4);
         _bss_start = .;
