@@ -192,11 +192,17 @@ void __attribute__((interrupt_handler)) raster_isr(void)
     y = 6u * k + 2u;
     LINECMP = y < FB_H ? y : FB_H;    /* 240 = 一致しない (このフレームはおしまい) */
 }
-/* 1ms: 時計を共有メモリへ写す (hb.h の HB_CLOCK。CPU1 以降が帯を描き終えた時刻に使う) */
+/* 1ms: 時計を共有メモリへ写す (hb.h の HB_CLOCK。CPU1 以降が帯を描き終えた時刻に使う) / 効果音を混ぜる (sound.c) /
+ * 音楽を進める (music.c) */
+void hb_sound_tick(void);
+void hb_sound_report(void);
+void hb_music_tick(void);
 void __attribute__((interrupt_handler)) tick_isr(void)
 {
     IRQ_PEND = 0x02u;
     HB_CLOCK = TMR_US;
+    hb_sound_tick();
+    hb_music_tick();
 }
 void __attribute__((interrupt_handler)) stub_isr(void) { }
 #pragma GCC reset_options
@@ -290,6 +296,7 @@ static void show_text_only(void)
     printf("hb tics/frame: 0 %lu / 1 %lu / 2 %lu / 3+ %lu\n", (unsigned long)tpf[0],
            (unsigned long)tpf[1], (unsigned long)tpf[2], (unsigned long)tpf[3]);
     hb_smp_report(n);
+    hb_sound_report();
 }
 
 static void layer_init(int n, uint8_t *buf)

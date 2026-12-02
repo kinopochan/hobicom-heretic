@@ -6,7 +6,7 @@ Raven Software の **Heretic**（1994）を、ほびこん（SH-2）で動かす
 
 **いまの状態（2026-12-02）: 段階 1。CPU 1 個で、シェアウェア版（第 1 話）のタイトル・デモ再生・
 メニュー・新しいゲーム・セーブ・ロードが実機でも動く。3D を複数 CPU で縦の帯に分けて描き、timedemo は 39.2 fps
-（1 CPU は約 8.6 fps。ゲームは 1 秒 35 ティック）。** 音はまだ。
+（1 CPU は約 8.6 fps。ゲームは 1 秒 35 ティック）。** 効果音（PCM）と曲（OPLL）をつけた（QEMU で確かめた。実機はまだ）。
 
 ## 組み方
 
@@ -132,6 +132,19 @@ DOOM の移植と同じ形。工夫とハマったことは doom-hobicom の `do
 - 終わると UART とテキスト面に `hb ms/frame: all / 3d / wait3d / draw / idle / other`、`hb tics/frame`、CPU ごとの
   `ms to finish / last% / early% / width`
 
+### 音（doom-hobicom から写した）
+
+- **効果音** `hobicom/sound.c`: PCM プレイヤは 1 本なので、CPU0 の 1ms の割り込みで鳴っている効果音を 8kHz 16bit に混ぜ、
+  DDR3 の輪のバッファを PCM プレイヤでループ再生する。効果音は起動時に全部 8kHz の signed 8bit へ変換しておく。左右は使わない。
+  Heretic に合わせたこと:
+  - 先読み: Heretic は `lumpnum = 0` を「まだ調べていない」の印にしている（DOOM は -1）。DOOM のままだと先読みされず、
+    最初に鳴らすときに SD から読んで止まる（DOOM では画面の下が跳ねた）
+  - 返す番号（handle）をチャンネル + 1 に。Heretic の `s_sound.c` は handle が 0 なら「鳴らしていない」と見るので、チャンネル 0 の
+    音を止めたり、動く音の大きさを変えたりできなかった（Chocolate Doom の SDL 版も同じ。元の DMX は 0 を返さない）
+- **曲** `hobicom/music.c`（そのまま写した）: MUS を OPLL で鳴らす。リズムモードでメロディ 6 音 + 打楽器 5 種。GM の楽器を OPLL の
+  15 音色に表 1 枚で割り当てる。Heretic の曲は全部 MUS
+- 終わりに `hb audio peak: opll max / avg / pcm max / avg`。`-nosound` / `-nomusic` / `-nosfx` で止める
+
 ### バックエンド `hobicom/hobicom_main.c`
 
 doom-hobicom の `hobicom/doomgeneric_hobicom.c` から写して簡単にした（まだ複数 CPU で描かない）。
@@ -164,6 +177,7 @@ doom-hobicom の `hobicom/doomgeneric_hobicom.c` から写して簡単にした�
 | `hobicom/hobicom_main.c` | `hobicom/doomgeneric_hobicom.c`（画面の切り替え・縦 1.2 倍・キー・スタック・引数のファイル） |
 | `hobicom/layers.c` / `hobicom/hb.h` | `hobicom/layers.c` / `hobicom/hb.h`（wipe を除いた。枠の 2 つと、複数 CPU のときに CPU0 が代わりにやることを足した） |
 | `hobicom/smp.c` / `r_hbsmp.c` / `r_strip.c` / `mkcopies.sh` / `render_copies.h` | 同じ名前のファイル（`r_hbsmp.c` はスペクターのゆらぎを除き空の初期化を足した、`mkcopies.sh` は `SHARED` を足した） |
+| `hobicom/sound.c` / `hobicom/music.c` | 同じ名前のファイル（`sound.c` は先読みと handle を Heretic に合わせた） |
 | `hobicom/syscalls.c` | `hobicom/syscalls.c`（そのまま） |
 | `hobicom/heretic.ld.S` | `hobicom/doom.ld.S`（`.fasttext` と `.iramK` を除いた） |
 
@@ -200,6 +214,11 @@ doom-hobicom の `hobicom/doomgeneric_hobicom.c` から写して簡単にした�
   「ハッシュは同じ .SYS どうしでしか比べられない」）だけで、2600 枚目は同じ。デモの進み方はずれていない
 - 調べる用に足した物（表示なし版）: `-hbhashevery N`（N フレームごとにハッシュ）、`-hbdump N`（N 枚目の絵を SD の `/FRAME.RAW` に）
 
+### 音（2026-12-02、QEMU）
+
+- QEMU の WAV 録音（`-audiodev wav`）で、`-nosfx`（曲だけ）はタイトルから曲が鳴る（スペクトログラムで音の高さが動いている）、
+  `-nomusic`（効果音だけ）はデモが始まってから効果音が鳴る。どちらも 1 秒ごとの大きさが 0 にならずに続く
+
 ## 確かめたこと（2026-12-02、実機）
 
 - 起動してデモが再生される。キーボードで操作でき、セーブとロードも動く。FC パッドはまだ試していない
@@ -222,7 +241,7 @@ DOOM の移植の同じ形の版（`.fasttext` なし、freedoom2 demo1）は 6.
 2. デモが原作と同じに再生されているかを確かめる（ほかの機械で同じソースを組んで、終わりのプレイヤーの位置などを比べる）
 3. レベルの終わりの集計画面（パッチの幅のエンディアンを直した所）
 4. other（12.4 ms、DOOM の倍）の中身を数える。ステータスバーなど 2D を毎フレーム描き直しているか、ゲームを進める方か
-5. 効果音（DOOM の `sound.c` の形）、音楽（まず OPLL、そのあと dbopl で原作の AdLib の音色に）
+5. 実機で音を聴く（曲の音色、効果音と曲の釣り合い）。曲を原作の AdLib の音色にする（dbopl）のは今は考えない
 6. 設定ファイルの名前: 起動のログが `saving config in .heretic.cfg` と言う（設定のディレクトリ `.` と `heretic.cfg` が `/` 無しでつながる）。
    8.3 名で保存できるか確かめる
 7. 起動画面（DOS の文字画面 `LOADING`）をほびこんのテキスト面に出す（あれば楽しい）

@@ -21,7 +21,7 @@ OBJDUMP  = sh-elf-objdump
 
 ARCH     = -m2 -mb
 OPT     ?= -O2
-DEFS     = -DCMAP256 -DDOOMGENERIC_RESX=320 -DDOOMGENERIC_RESY=200 -D_DEFAULT_SOURCE -DHOBICOM
+DEFS     = -DCMAP256 -DDOOMGENERIC_RESX=320 -DDOOMGENERIC_RESY=200 -D_DEFAULT_SOURCE -DHOBICOM -DFEATURE_SOUND
 CFLAGS   = $(ARCH) $(OPT) $(DEFS) -ffunction-sections -fdata-sections -I $(SDK)
 # 上流のコードは警告をそのまま (-w)。ほびこん側は -Wall
 CMN_CFLAGS = $(CFLAGS) -w -I src
@@ -54,7 +54,7 @@ HTC_SRC = $(filter-out deh_% heretic_icon,$(basename $(notdir $(wildcard src/her
 CMN_OBJ  = $(addprefix $(B)/cmn/, $(addsuffix .o, $(CMN_SRC)))
 HTC_OBJ  = $(addprefix $(B)/htc/, $(addsuffix .o, $(HTC_SRC)))
 SYS_OBJ  = $(B)/crt0_ddr3.o $(B)/fpu_hw.o $(B)/div_hw.o $(B)/syscalls.o $(B)/compat.o $(B)/layers.o \
-           $(B)/r_strip.o $(B)/r_hbsmp.o $(B)/smp.o $(B)/render_copies.o $(COPY_OBJ)
+           $(B)/r_strip.o $(B)/r_hbsmp.o $(B)/smp.o $(B)/render_copies.o $(COPY_OBJ) $(B)/sound.o $(B)/music.o
 
 # ---- 描画の複製 (複数 CPU で 3D の帯を描く、hobicom/smp.c) ----
 # 描画のファイルを ld -r で 1 つにまとめ、中で定義している名前に hbK_ を付けた複製を K = 0..NCOPIES-1 作る
@@ -106,6 +106,14 @@ $(B)/syscalls.o: hobicom/syscalls.c
 $(B)/layers.o: hobicom/layers.c hobicom/hb.h
 	@mkdir -p $(B)
 	$(CC) $(HBH_CFLAGS) -c $< -o $@
+
+$(B)/sound.o: hobicom/sound.c
+	@mkdir -p $(B)
+	$(CC) $(HB_CFLAGS) -c $< -o $@
+
+$(B)/music.o: hobicom/music.c
+	@mkdir -p $(B)
+	$(CC) $(HB_CFLAGS) -c $< -o $@
 
 $(B)/compat.o: hobicom/compat.c
 	@mkdir -p $(B)
