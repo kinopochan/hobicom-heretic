@@ -1,4 +1,4 @@
-/* hb.h -- ほびこん側の部品どうしの取り決め (hobicom_main.c / layers.c)。doom-hobicom の hobicom/hb.h から写した */
+/* hb.h -- ほびこん側の部品どうしの取り決め (hobicom_main.c / layers.c)。hobicom-doom の hobicom/hb.h から写した */
 #ifndef HOBICOM_HB_H
 #define HOBICOM_HB_H
 

@@ -2,8 +2,8 @@
 
 [README](../README.md) の続き。ほびこん向けに変えたこと、確かめたこと、つまずいた所の記録。
 
-- 「doom-hobicom」は同じ作者のほびこん版 DOOM（公開予定）。画面・入力・複数 CPU で描く仕組み・音は、そこから写した
-- 複数 CPU で描くときの工夫とハマったことは doom-hobicom の `docs/hobicom-smp-tips.md` にまとめてある
+- 「hobicom-doom」は同じ作者のほびこん版 DOOM（[kinopochan/hobicom-doom](https://github.com/kinopochan/hobicom-doom)）。画面・入力・複数 CPU で描く仕組み・音は、そこから写した
+- 複数 CPU で描くときの工夫とハマったことは hobicom-doom の [`docs/hobicom-smp-tips.md`](https://github.com/kinopochan/hobicom-doom/blob/main/docs/hobicom-smp-tips.md) にまとめてある
 - 「実機」はほびこん（Kintex-7、CPU 8 個）。「1 CPU」は CPU を 1 個だけ使って描いた版での測定
 - 日付は 2026 年
 
@@ -13,7 +13,7 @@
 
 - `src/heretic/`: Chocolate Doom 2.1.0（`d61a8018`）の `src/heretic/` そのまま。DOS 版の名残で組まれていなかった `i_ibm.c` /
   `i_sound.c` / `i_sound.h` は外した。DeHackEd（`deh_*.c`）は組まない（`FEATURE_DEHACKED` を切っている）
-- `src/*.c`（共通部分）: doom-hobicom（`ec9dc1b`）の `doomgeneric/` から、Chocolate Doom の共通部分に当たる物だけを写した
+- `src/*.c`（共通部分）: hobicom-doom（`05df21a`）の `doomgeneric/` から、Chocolate Doom の共通部分に当たる物だけを写した
   （doomgeneric は Chocolate Doom 2.1.0 にいちばん近い。`i_video.c` / `i_sound.c` などの SDL の部分を doomgeneric の物に
   置き換えてある。ほかの共通のファイルはほぼ同じ）。DOOM の物（`src/doom/` に当たる物）は写していない
 - Heretic 版の doomgeneric のような既存の物は見つからなかった（2026-12-02）ので、上の 2 つを自分で組み合わせた
@@ -39,12 +39,12 @@
   ここでやっていたことで、doomgeneric は DOOM の `D_DoomLoop` / `D_Display` 側に移していた。Heretic はやらないので、
   **2D（タイトル・ステータスバー・メニュー）が NULL（0 番地）に描かれて出なかった、タイトルが真っ黒だった**
 - `src/i_video.c`: 使っていない DOOM の `d_main.h` を外した
-- doom-hobicom で入れた変更（`HOBICOM`）はそのまま: 描くバッファはバックエンドが決める、`d_loop.c` の「同じ場面を描き直さない」、
+- hobicom-doom で入れた変更（`HOBICOM`）はそのまま: 描くバッファはバックエンドが決める、`d_loop.c` の「同じ場面を描き直さない」、
   `m_config.c` のセーブのディレクトリ（`SAVEGAME`）、`i_system.c` のゾーン 64MB
 
-### 複数 CPU で 3D を描く（doom-hobicom から写した）
+### 複数 CPU で 3D を描く（hobicom-doom から写した）
 
-DOOM の移植と同じ形。工夫とハマったことは doom-hobicom の `docs/hobicom-smp-tips.md`。
+DOOM の移植と同じ形。工夫とハマったことは hobicom-doom の [`docs/hobicom-smp-tips.md`](https://github.com/kinopochan/hobicom-doom/blob/main/docs/hobicom-smp-tips.md)。
 
 - 3D を縦の帯に分け、CPU k（CPU0 も）が帯 k を描く（`hobicom/smp.c`）。帯の幅は前のフレームの各 CPU の時間から決め直す
   （`-hbnobal` で等分のまま）。`-hbcpus N` で描く CPU の数を減らせる
@@ -71,7 +71,7 @@ DOOM の移植と同じ形。工夫とハマったことは doom-hobicom の `do
 - 終わると UART とテキスト面に `hb ms/frame: all / 3d / wait3d / draw / idle / other`、`hb tics/frame`、CPU ごとの
   `ms to finish / last% / early% / width`
 
-### 音（doom-hobicom から写した）
+### 音（hobicom-doom から写した）
 
 - **効果音** `hobicom/sound.c`: PCM プレイヤは 1 本なので、CPU0 の 1ms の割り込みで鳴っている効果音を 8kHz 16bit に混ぜ、
   DDR3 の輪のバッファを PCM プレイヤでループ再生する。効果音は起動時に全部 8kHz の signed 8bit へ変換しておく。左右は使わない。
@@ -98,14 +98,14 @@ DOOM の移植と同じ形。工夫とハマったことは doom-hobicom の `do
 
 ### バックエンド `hobicom/hobicom_main.c`
 
-doom-hobicom の `hobicom/doomgeneric_hobicom.c` から写した。
+hobicom-doom の `hobicom/doomgeneric_hobicom.c` から写した。
 
 - 画面: レイヤ 0 = 3D、レイヤ 1 = 2D（ステータスバー・メッセージ・メニュー・タイトル・自動地図・画面の枠。インデックス 0 が透明）、
   どちらも 8bpp で同じパレット。3D は CPU 専用メモリ（`0x0100_0000`、待ちなし）の 320×200 に、2D は表示しない作業用のバッファ
   （DDR3、`I_VideoBuffer`）に描く。1 フレームごとに DMA で DDR3 の裏の画面（320×240 の上下 20 行の帯の間）へ送り、
   帰線の割り込み（ベクタ 0x40）でレイヤ 0 / 1 の BASE を切り替える（3 枚ずつ）。3D を描かないフレーム（タイトル・
   自動地図・集計画面）はレイヤ 1 だけを不透明で出す
-- **3D と 2D を分ける** `hobicom/layers.c`（doom-hobicom の物から写した。`--wrap` で包む）: `R_InitBuffer` で 3D の描き先を
+- **3D と 2D を分ける** `hobicom/layers.c`（hobicom-doom の物から写した。`--wrap` で包む）: `R_InitBuffer` で 3D の描き先を
   CPU 専用メモリへ。`R_RenderPlayerView` の前に 2D の 3D の範囲を DMA で 0（透明）に塗り始める（Heretic は「3D が上書きする」
   ことでメッセージやメニューを消しているので）。**DOOM と違うところ**: Heretic は画面を小さくしたときの枠
   （`R_DrawViewBorder` / `R_DrawTopBorder`）を `R_RenderPlayerView` の中で 2D に描き、3D の範囲まで床の模様で塗る
@@ -122,7 +122,7 @@ doom-hobicom の `hobicom/doomgeneric_hobicom.c` から写した。
 
 写した物（いずれ DOOM・Wolfenstein 3D と共通の「移植の道具箱」に切り出す予定）:
 
-| ここ | 写した元（doom-hobicom `ec9dc1b`） |
+| ここ | 写した元（hobicom-doom `05df21a`） |
 |---|---|
 | `src/*.c` / `src/*.h` | `doomgeneric/` の共通部分 |
 | `hobicom/hobicom_main.c` | `hobicom/doomgeneric_hobicom.c`（画面の切り替え・縦 1.2 倍・キー・スタック・引数のファイル） |
@@ -135,7 +135,7 @@ doom-hobicom の `hobicom/doomgeneric_hobicom.c` から写した。
 ## 確かめたこと（2026-12-02、QEMU）
 
 - 表示なし: シェアウェア版の `-timedemo demo1` が最後まで再生されて 2734 フレーム（2734 ティック）。2 回回してハッシュは同じ
-  （`6dcf3c22`、この .SYS で）。ハッシュは同じ .SYS どうしでしか比べられない（doom-hobicom の README と同じ理由）
+  （`6dcf3c22`、この .SYS で）。ハッシュは同じ .SYS どうしでしか比べられない（hobicom-doom の README と同じ理由）
 - 画面あり: タイトル（TITLE → 注意書き）、デモ再生（ステータスバーつき）、メニュー、新しいゲーム（難しさを選ぶ）、撃つ、
   セーブ（`/SAVEGAME/HTICSAV0.HSG`、「GAME SAVED」が出る）
 
@@ -161,7 +161,7 @@ doom-hobicom の `hobicom/doomgeneric_hobicom.c` から写した。
   つかない。壁・物体・武器・空は 1 画素も違わない。DOOM（4 本で 1,327,318）より多いのは Heretic の床の模様が細かいからと見ている
 - 画面あり（8 CPU）: メニュー、ゲーム、画面を小さくしたとき（枠）、全画面
 - 1 CPU の表示なしのハッシュは、レイヤに分けた版（`6dcf3c22`）から `b3526895` に変わった。1 フレームごとのハッシュと絵を
-  比べると、2203 枚目の 1 画素（範囲の外を読んだ所に、プログラムの大きさで変わるメモリの中身が混ざる。doom-hobicom の README の
+  比べると、2203 枚目の 1 画素（範囲の外を読んだ所に、プログラムの大きさで変わるメモリの中身が混ざる。hobicom-doom の README の
   「ハッシュは同じ .SYS どうしでしか比べられない」）だけで、2600 枚目は同じ。デモの進み方はずれていない
 - 調べる用に足した物（表示なし版）: `-hbhashevery N`（N フレームごとにハッシュ）、`-hbdump N`（N 枚目の絵を SD の `/FRAME.RAW` に）
 

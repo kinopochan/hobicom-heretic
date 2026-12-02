@@ -1,6 +1,6 @@
 /* hobicom_main.c -- ほびこん用の doomgeneric のバックエンド (Heretic)。DG_* と main
  *
- * doom-hobicom の hobicom/doomgeneric_hobicom.c から写した物。3D を複数 CPU で描くのは smp.c。
+ * hobicom-doom の hobicom/doomgeneric_hobicom.c から写した物。3D を複数 CPU で描くのは smp.c。
  *
  *   普通 (既定)   3D はレイヤ 0、2D (ステータスバー・メッセージ・メニュー・タイトル・枠など) はレイヤ 1
  *                (手前、インデックス 0 = 透明)。どちらも 8bpp、パレットは両方のレイヤに同じ 256 色。
@@ -153,7 +153,7 @@ static int back;                  /* 次に DMA で書く方 (表示中でも予
 unsigned char *DG_VideoBuffer(void) { return work2d; }
 unsigned char *hb_3d_base(void) { return fb3d[back] + BAND * FB_W; }
 
-/* ---- 帰線の割り込みで表示を切り替える / 縦 1.2 倍 (doom-hobicom と同じ) ----
+/* ---- 帰線の割り込みで表示を切り替える / 縦 1.2 倍 (hobicom-doom と同じ) ----
  * BASE と CTRL はラインごとのフェッチ開始で効く (帰線を待たない) ので、帰線の割り込み (ベクタ 0x40) の中で書く。
  * DG_DrawFrame は予約を置くだけ。予約が切り替わる前に次が来たら、古い方は出さない。
  * 縦 1.2 倍: 200 行を 240 行に。ライン 6k+2 (k = 0..39) のラスタ割り込み (ベクタ 0x43) で SCRY を 1 戻し、
@@ -421,7 +421,7 @@ void DG_SleepMs(uint32_t ms)
 
 uint32_t DG_GetTicksMs(void) { return iocs_gettick(); }
 
-/* ---- キー: KBD の make/break FIFO と FC パッドを、押した / 離したのキューに (doom-hobicom と同じ) ----
+/* ---- キー: KBD の make/break FIFO と FC パッドを、押した / 離したのキューに (hobicom-doom と同じ) ----
  * IOCS_GETKEY (押されているキーの一覧) を読むだけだと、画面の切り替えの間などに押して離したキーが消える。
  * KBD (0x0200_00C0) はハードで make/break を 32 個まで貯める。修飾キーは FIFO に入らないので STATUS の差分 */
 #define KBD_DATA    (*(vu32 *)0x020000C0u)  /* pop: [7]=make [6:0]=キーコード (HID 0x04..0x67) */
@@ -542,7 +542,7 @@ static const char *const default_args[] = { "heretic", "-iwad", "/HERETIC1.WAD" 
 
 void DG_SetWindowTitle(const char *title) { (void)title; }
 
-/* ---- スタックを共有メモリへ (doom-hobicom と同じ) ----
+/* ---- スタックを共有メモリへ (hobicom-doom と同じ) ----
  * crt0 のスタックは DDR3 で、書き込みがキャッシュを素通しする。共有メモリ (0x0203_0000、64KB) は CPU 1 個なら
  * 待ちなしでキャッシュを通らない。上の端 16KB (0x0203_C000-0x0203_FFFF) を使う */
 #define STACK_TOP 0x02040000u

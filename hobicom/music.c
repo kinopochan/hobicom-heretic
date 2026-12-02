@@ -1,6 +1,6 @@
 /* music.c -- 音楽: DOOM / Heretic の楽譜 (MUS、または標準 MIDI ファイル) を OPLL (YM2413 互換) で鳴らす
  *
- * doom-hobicom の hobicom/music.c をそのまま写した (Heretic の曲は全部 MUS)。
+ * hobicom-doom の hobicom/music.c をそのまま写した (Heretic の曲は全部 MUS)。
  *
  * 原作の AdLib (OPL2) は 9 音で、音色を音ごとに作れた (WAD の GENMIDI)。OPLL は決まった 15 音色と自作の 1 音色
  * だけなので、GM の楽器を近い音色に割り当てる (gm2opll、音色はある程度あきらめて曲になれば良し)。

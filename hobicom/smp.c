@@ -1,4 +1,4 @@
-/* smp.c -- 3D の帯を複数の CPU で描く (doom-hobicom の hobicom/smp.c から写して Heretic に合わせた)
+/* smp.c -- 3D の帯を複数の CPU で描く (hobicom-doom の hobicom/smp.c から写して Heretic に合わせた)
  *
  * CPU0 がゲームを進め、R_RenderPlayerView のたびに (layers.c から hb_smp_render) 全員に帯を配る。
  * CPU0 も帯 0 を描く。CPU k (0 も) は自分の描画の複製 (build/render_copies.c の hb_copies[k]、

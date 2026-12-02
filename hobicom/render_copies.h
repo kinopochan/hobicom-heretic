@@ -1,4 +1,4 @@
-/* render_copies.h -- (doom-hobicom から写した) 描画の複製の入口の表 (中身は Makefile が作る build/render_copies.c、hobicom/mkcopies.sh)
+/* render_copies.h -- (hobicom-doom から写した) 描画の複製の入口の表 (中身は Makefile が作る build/render_copies.c、hobicom/mkcopies.sh)
  *
  * 複製 K (0..HB_NCOPIES-1) は CPU K が使う (CPU0 も、複数 CPU で描くときは複製 0 で描く)。関数は
  * hobicom/r_hbsmp.c の物 (複製の名前は hbK_hb_copy_*)。 */

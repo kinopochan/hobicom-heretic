@@ -1,6 +1,6 @@
 /* layers.c -- 3D と 2D を別のレイヤ (別のバッファ) に分ける
  *
- * doom-hobicom の hobicom/layers.c から写した (wipe の部分は無い)。
+ * hobicom-doom の hobicom/layers.c から写した (wipe の部分は無い)。
  *
  * 3D (R_RenderPlayerView) は CPU 専用メモリ (HB_VBUF3D) に描き、DG_DrawFrame が DMA でレイヤ 0 へ送る。
  * 2D (V_ 系の関数: ステータスバー・メッセージ・メニュー・タイトル・自動地図・画面の枠) は I_VideoBuffer (DDR3) に描き、

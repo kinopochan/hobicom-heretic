@@ -1,6 +1,6 @@
 /* heretic.ld -- ほびこん (DDR3) で動く Heretic 用のリンカスクリプト
  *
- * doom-hobicom の hobicom/doom.ld.S から写した。元は SDK の ddr3.ld。違うところ:
+ * hobicom-doom の hobicom/doom.ld.S から写した。元は SDK の ddr3.ld。違うところ:
  *   - newlib を使うので .init / .fini / .ctors / .dtors / .init_array などを持つ
  *   - スタックを 256KB に (SDK は 32KB)。main は共有メモリのスタックに切り替える (hobicom_main.c)
  *   - スタックの後ろに _end。newlib の malloc は _sbrk (syscalls.c) で _end から

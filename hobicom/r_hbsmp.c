@@ -1,6 +1,6 @@
 /* r_hbsmp.c -- 描画のファイル (r_bsp / r_segs / r_plane / r_things / r_draw / r_main / m_fixed / r_strip) と
  * 一緒にまとめて、CPU ごとに名前を付け替えて複製する部分 (Makefile の render_all.o → render_K.o)。
- * doom-hobicom の hobicom/r_hbsmp.c から写して Heretic に合わせた。
+ * hobicom-doom の hobicom/r_hbsmp.c から写して Heretic に合わせた。
  *
  * この中の名前 (sprites、ylookup、R_RenderPlayerView など) は、複製では hbK_ の付いた、その複製の物を指す。
  * なので、ここの関数は「その複製の描画の状態」を触る。元 (CPU0) の値は引数で受け取る。

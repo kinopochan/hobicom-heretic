@@ -2,7 +2,7 @@
 
 Raven Software の **Heretic**（1994）を、ほびこん（SH-2 × 8、Kintex-7）で動かす移植。
 エンジンは [Chocolate Doom](https://github.com/chocolate-doom/chocolate-doom) 2.1.0 の Heretic（GPL v2）。
-画面・入力・複数 CPU で描く仕組み・音は、同じ作者のほびこん版 DOOM（doom-hobicom、公開予定）から写した。
+画面・入力・複数 CPU で描く仕組み・音は、同じ作者のほびこん版 DOOM（[kinopochan/hobicom-doom](https://github.com/kinopochan/hobicom-doom)）から写した。
 
 **いまの状態: シェアウェア版（第 1 話）が実機で遊べる。** 3D を CPU 8 個で縦の帯に分けて描き、効果音（PCM）と曲（OPLL）つきで
 `-timedemo demo1` が 37.7 fps（ゲームは 1 秒 35 ティック。CPU 1 個だと約 8.6 fps）。原作と同じ縦横比（縦 1.2 倍）。

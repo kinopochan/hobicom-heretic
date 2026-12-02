@@ -6,7 +6,7 @@
 #   make sd-headless → build/htichl.img
 #   make sd-timedemo → build/htictd.img   (heretic.img + HERETIC.ARG = -timedemo demo1。実機の速さを測る)
 #
-# 共通部分 (src/*.c) はほびこん版 DOOM (doom-hobicom) の doomgeneric (Chocolate Doom 2.1.0 相当 + ほびこん向けの変更) から写した物、
+# 共通部分 (src/*.c) はほびこん版 DOOM (hobicom-doom) の doomgeneric (Chocolate Doom 2.1.0 相当 + ほびこん向けの変更) から写した物、
 # Heretic (src/heretic/) は Chocolate Doom 2.1.0 の src/heretic。
 # SDK はほびこんの SDK (公開版 https://github.com/kinopochan/hobicom-sdk、SDK= で場所を変えられる)。
 # C ライブラリは sh-elf-gcc に付いている newlib (m2)。OS に頼る部分は hobicom/syscalls.c。

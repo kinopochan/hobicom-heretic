@@ -1,6 +1,6 @@
 /* sound.c -- 効果音 (PCM プレイヤ、8kHz 16bit) の doomgeneric のつなぎ (音楽は music.c)
  *
- * doom-hobicom の hobicom/sound.c から写して Heretic に合わせた。違うところ:
+ * hobicom-doom の hobicom/sound.c から写して Heretic に合わせた。違うところ:
  *   - 先読み (snd_cache): Heretic は lumpnum = 0 を「まだ調べていない」の印にしている (DOOM は -1)。0 以下なら名前から探す
  *     (DOOM のままだと先読みされず、最初に鳴らすときに SD から読んで止まる)
  *   - 混ぜ方を軽く (割り込みの時間が 1 フレーム約 2.3 ms 増えて、実機 timedemo が 39.2 → 35.9 fps になった):

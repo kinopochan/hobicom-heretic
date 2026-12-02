@@ -15,7 +15,7 @@
 
 ### doomgeneric（共通部分のつなぎ）
 - 場所: `src/` の `doomgeneric.c` / `doomgeneric.h` / `i_video.c` / `i_input.c` / `i_sound.c` / `i_system.c` / `dummy.c` など
-- 出どころ: <https://github.com/ozkl/doomgeneric>（Chocolate Doom を移しやすくした物）。ほびこん向けの DOOM の移植（doom-hobicom）
+- 出どころ: <https://github.com/ozkl/doomgeneric>（Chocolate Doom を移しやすくした物）。ほびこん向けの DOOM の移植（<https://github.com/kinopochan/hobicom-doom>）
   で変えた物を写した
 - ライセンス: GNU GPL v2
 

@@ -1,5 +1,5 @@
 #!/bin/sh
-# mkcopies.sh -- 描画の複製を作る (doom-hobicom の hobicom/mkcopies.sh から写して Heretic に合わせた)
+# mkcopies.sh -- 描画の複製を作る (hobicom-doom の hobicom/mkcopies.sh から写して Heretic に合わせた)
 #
 #   mkcopies.sh copy IN.o K OUT.o   IN.o (描画のファイルを ld -r でまとめた物) の中で定義している名前に hbK_ を
 #                                   付けた OUT.o を作る。NetUpdate (入力や通信を触る) は何もしない hb_noop に
