@@ -48,6 +48,7 @@ struct hb_stat {
     uint32_t wait3d;              /* 複数 CPU: ほかの CPU が帯を送り終わるのを待った時間 (hb_smp_wait) */
     uint32_t draw;                /* DG_DrawFrame (パレット・DMA。wait3d は入れない) */
     uint32_t idle;                /* DG_SleepMs (次のティックの時刻が来るまで) */
+    uint32_t isr;                 /* 1ms の割り込み (効果音を混ぜる・曲を進める)。上のどれかの中に入っている */
 };
 extern struct hb_stat hb_stat;
 void hb_smp_stat_reset(void);

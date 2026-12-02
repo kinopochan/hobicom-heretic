@@ -3,6 +3,10 @@
  * doom-hobicom の hobicom/sound.c から写して Heretic に合わせた。違うところ:
  *   - 先読み (snd_cache): Heretic は lumpnum = 0 を「まだ調べていない」の印にしている (DOOM は -1)。0 以下なら名前から探す
  *     (DOOM のままだと先読みされず、最初に鳴らすときに SD から読んで止まる)
+ *   - 混ぜ方を軽く (割り込みの時間が 1 フレーム約 2.3 ms 増えて、実機 timedemo が 39.2 → 35.9 fps になった):
+ *     1 サンプルずつ全チャンネルを見ていたのを、チャンネルごとに何サンプルかまとめて足す形にし、鳴っていない
+ *     チャンネルは 1 回で飛ばす。何も鳴っていなければ書かない (書く先は再生し終わったときに 0 にしてある)。
+ *     チャンネルは 8 (Heretic の S_Init が snd_Channels を 8 までに抑える)
  *   - 返す番号 (handle) を チャンネル + 1 に。Heretic の s_sound.c は handle が 0 なら「鳴らしていない」と見るので、
  *     チャンネル 0 の音を止めたり、動く音の大きさを変えたりできなかった (Chocolate Doom の SDL 版も同じ。
  *     元の DMX は 0 を返さない)
@@ -42,7 +46,8 @@ typedef volatile uint32_t vu32;
 #define RATE   8000
 #define RING   2048               /* サンプル (256 ms)。偶数 */
 #define LEAD   96                 /* 再生位置の何サンプル先まで混ぜておくか (12 ms) */
-#define NCH    16                 /* 同時に鳴らす数の上限 (Heretic の S_Init が snd_Channels を 8 までに抑える) */
+#define NCH    8                  /* 同時に鳴らす数の上限 (Heretic の S_Init が snd_Channels を 8 までに抑える) */
+#define CHUNK  32                 /* 1 回にまとめて混ぜるサンプルの数 (偶数。割り込みのスタックに int32 × CHUNK) */
 
 static uint32_t ring[RING / 2] __attribute__((aligned(16)));
 
@@ -68,20 +73,47 @@ static uint32_t play_pos(void)
     return (w % (RING / 2)) * 2u;
 }
 
-/* 1 サンプル混ぜる */
-static int32_t mix1(void)
+/* 混ぜた値を 16bit に (1 つを大きめに鳴らしたときに約 3/8 scale。2 倍だと実機で飽和が多かった) */
+static inline uint32_t clip16(int32_t sum)
 {
-    int32_t sum = 0;
-    int i;
+    sum = sum * 3 / 2;
+    sum = sum > 32767 ? 32767 : sum < -32768 ? -32768 : sum;
+    return (uint32_t)sum & 0xFFFFu;
+}
+
+/* n サンプル (偶数、CHUNK まで) 混ぜて輪のバッファの w から書く。何も鳴っていなければ書かない (そこは 0 のまま) */
+static void mix_chunk(uint32_t w, uint32_t n)
+{
+    int32_t acc[CHUNK];
+    int i, any = 0;
+    uint32_t j;
     for (i = 0; i < NCH; i++) {
         const struct sfx *s = ch[i].s;
+        const int8_t *d;
+        uint32_t pos, m;
+        int v;
         if (!s) continue;
-        sum += s->data[ch[i].pos] * ch[i].vol;
-        if (++ch[i].pos >= s->len)
+        pos = ch[i].pos;
+        m = s->len - pos;
+        if (m > n) m = n;
+        d = s->data + pos;
+        v = ch[i].vol;
+        if (!any) {               /* 最初に鳴っているチャンネルは足さずに書く (0 で埋めなくてよい) */
+            for (j = 0; j < m; j++) acc[j] = d[j] * v;
+            for (; j < n; j++) acc[j] = 0;
+            any = 1;
+        } else
+            for (j = 0; j < m; j++) acc[j] += d[j] * v;
+        pos += m;
+        if (pos >= s->len)
             ch[i].s = NULL;
+        else
+            ch[i].pos = pos;
     }
-    sum = sum * 3 / 2;            /* 1 つを大きめに鳴らしたときに約 3/8 scale (2 倍だと実機で飽和が多かった) */
-    return sum > 32767 ? 32767 : sum < -32768 ? -32768 : sum;
+    if (!any)
+        return;
+    for (j = 0; j < n; j += 2)
+        ring[((w + j) % RING) / 2] = (clip16(acc[j]) << 16) | clip16(acc[j + 1]);
 }
 
 /* 音の大きさを測る (終わるときに hb_sound_report が出す)。100ms ごとのピークの最大と平均。実機と QEMU で
@@ -120,12 +152,16 @@ void hb_sound_tick(void)
         ring[p / 2] = 0;
     last_play = play;
     ahead = (wpos - play + RING) % RING;
-    if (ahead > LEAD + 64u)       /* 追い越された (割り込みが長く止まっていた) */
+    if (ahead > LEAD + 64u) {     /* 追い越された (割り込みが長く止まっていた) */
         wpos = play;
-    while ((wpos - play + RING) % RING < LEAD) {
-        int32_t a = mix1(), b = mix1();
-        ring[wpos / 2] = ((uint32_t)a << 16) | ((uint32_t)b & 0xFFFFu);
-        wpos = (wpos + 2u) % RING;
+        ahead = 0;
+    }
+    while (ahead < LEAD) {
+        uint32_t n = LEAD - ahead;
+        if (n > CHUNK) n = CHUNK;
+        mix_chunk(wpos, n);
+        wpos = (wpos + n) % RING;
+        ahead += n;
     }
 }
 

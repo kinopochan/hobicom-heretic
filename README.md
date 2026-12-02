@@ -139,11 +139,14 @@ DOOM の移植と同じ形。工夫とハマったことは doom-hobicom の `do
   Heretic に合わせたこと:
   - 先読み: Heretic は `lumpnum = 0` を「まだ調べていない」の印にしている（DOOM は -1）。DOOM のままだと先読みされず、
     最初に鳴らすときに SD から読んで止まる（DOOM では画面の下が跳ねた）
+  - 混ぜ方を軽く: 音つきで実機 timedemo が 39.2 → 35.9 fps になった（1 フレーム約 2.3 ms）ので、1 サンプルずつ全チャンネルを
+    見ていたのを、チャンネルごとに 32 サンプルまでまとめて足す形にし、鳴っていないチャンネルは飛ばす。何も鳴っていなければ書かない
+    （書く先は再生し終わったときに 0 にしてある）。チャンネルは 16 → 8（Heretic の上限）
   - 返す番号（handle）をチャンネル + 1 に。Heretic の `s_sound.c` は handle が 0 なら「鳴らしていない」と見るので、チャンネル 0 の
     音を止めたり、動く音の大きさを変えたりできなかった（Chocolate Doom の SDL 版も同じ。元の DMX は 0 を返さない）
 - **曲** `hobicom/music.c`（そのまま写した）: MUS を OPLL で鳴らす。リズムモードでメロディ 6 音 + 打楽器 5 種。GM の楽器を OPLL の
   15 音色に表 1 枚で割り当てる。Heretic の曲は全部 MUS
-- 終わりに `hb audio peak: opll max / avg / pcm max / avg`。`-nosound` / `-nomusic` / `-nosfx` で止める
+- 終わりに `hb audio peak: opll max / avg / pcm max / avg`。`hb ms/frame` の最後の `(isr N)` は 1ms の割り込み（効果音を混ぜる・曲を進める）の時間（ほかの項目の中に入っている）。`-nosound` / `-nomusic` / `-nosfx` で止める
 
 ### バックエンド `hobicom/hobicom_main.c`
 

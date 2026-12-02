@@ -199,10 +199,12 @@ void hb_sound_report(void);
 void hb_music_tick(void);
 void __attribute__((interrupt_handler)) tick_isr(void)
 {
+    uint32_t t = TMR_US;
     IRQ_PEND = 0x02u;
-    HB_CLOCK = TMR_US;
+    HB_CLOCK = t;
     hb_sound_tick();
     hb_music_tick();
+    hb_stat.isr += TMR_US - t;
 }
 void __attribute__((interrupt_handler)) stub_isr(void) { }
 #pragma GCC reset_options
@@ -292,7 +294,8 @@ static void show_text_only(void)
     put_ms("draw", hb_stat.draw, n);
     put_ms("idle", hb_stat.idle, n);
     put_ms("other", all > known ? all - known : 0, n);
-    printf("\n");
+    put_ms("(isr", hb_stat.isr, n);   /* 1ms の割り込み。上のどれかの中に入っている */
+    printf(")\n");
     printf("hb tics/frame: 0 %lu / 1 %lu / 2 %lu / 3+ %lu\n", (unsigned long)tpf[0],
            (unsigned long)tpf[1], (unsigned long)tpf[2], (unsigned long)tpf[3]);
     hb_smp_report(n);
