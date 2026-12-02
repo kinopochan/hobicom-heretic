@@ -1,4 +1,4 @@
-# heretic-hobicom -- Chocolate Doom の Heretic を ほびこん (SH-2、DDR3 で動く .SYS) 向けに組む
+# hobicom-heretic -- Chocolate Doom の Heretic を ほびこん (SH-2、DDR3 で動く .SYS) 向けに組む
 #
 #   make             → build/HERETIC.SYS  (画面とキー入力あり)
 #   make headless    → build/HTICHL.SYS   (表示なし、-timedemo のフレーム数とハッシュを UART に出す)
@@ -6,13 +6,15 @@
 #   make sd-headless → build/htichl.img
 #   make sd-timedemo → build/htictd.img   (heretic.img + HERETIC.ARG = -timedemo demo1。実機の速さを測る)
 #
-# 共通部分 (src/*.c) は doom-hobicom の doomgeneric (Chocolate Doom 2.1.0 相当 + ほびこん向けの変更) から写した物、
+# 共通部分 (src/*.c) はほびこん版 DOOM (doom-hobicom) の doomgeneric (Chocolate Doom 2.1.0 相当 + ほびこん向けの変更) から写した物、
 # Heretic (src/heretic/) は Chocolate Doom 2.1.0 の src/heretic。
 # SDK はほびこんの SDK (公開版 https://github.com/kinopochan/hobicom-sdk、SDK= で場所を変えられる)。
 # C ライブラリは sh-elf-gcc に付いている newlib (m2)。OS に頼る部分は hobicom/syscalls.c。
 
+# 場所を変えるときは make SDK=... MKSD=... か、local.mk (git に入れない) に SDK := ... / MKSD := ...
+-include local.mk
 SDK      ?= ../hobicom-sdk
-MKSD     ?= $(HOME)/hobicom_qemu/tools/mksd.sh
+MKSD     ?= ../hobicom-qemu/tools/mksd.sh
 WAD      ?= wad/HERETIC1.WAD
 
 CC       = sh-elf-gcc

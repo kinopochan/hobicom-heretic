@@ -4,3 +4,4 @@ wad/
 *.img
 inbox/
 .claude/
+local.mk
