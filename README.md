@@ -5,7 +5,8 @@ Raven Software の **Heretic**（1994）を、ほびこん（SH-2）で動かす
 画面・入力などのつなぎは、同じほびこん向けの DOOM の移植（doom-hobicom）から写した。
 
 **いまの状態（2026-12-02）: 段階 1。CPU 1 個で、シェアウェア版（第 1 話）のタイトル・デモ再生・
-メニュー・新しいゲーム・セーブ・ロードが実機でも動く。timedemo は 8.8 fps（1 CPU）。** 音・複数 CPU で描くのもまだ。
+メニュー・新しいゲーム・セーブ・ロードが実機でも動く。timedemo は 8.8 fps（1 CPU、レイヤに分ける前の版）。** 3D と 2D は別のレイヤに分けた（複数 CPU で描く準備）。
+音・複数 CPU で描くのはまだ。
 
 ## 組み方
 
@@ -88,6 +89,11 @@ qemu-system-sh4eb -M hobicom -bios sdboot.bin \
 - `-fcommon`: Heretic は `.h` で宣言だけの変数（`gametic` など）が共通部分の定義と重なる前提（昔の gcc の既定）
 - `hobicom/compat.c`: `DEH_Checksum`（DeHackEd を組まないので 0）
 
+- **ビッグエンディアンの直し**: パッチ（絵）の幅 `patch->width` を `SHORT()` を通さずに読んでいた所（`sb_bar.c` 3 か所、
+  `in_lude.c` 6 か所、`f_finale.c` 2 か所、`ct_chat.c` 3 か所）。WAD はリトルエンディアンなので SH-2 では幅が大きな数になり、
+  **全画面表示（体力の数字）で `Bad V_DrawShadowedPatch` で止まった**。レベルの終わりの集計画面・終わりの文章・チャットも同じ。
+  `ct_chat.c` 以外は上流でも 2.1.0 のあとに直されている（`4e5e16c1` / `66205bbf` / `e7abef98`）
+
 ### 共通部分の変更
 
 - `src/i_video.c`: `I_InitGraphics` の終わりで `V_RestoreBuffer()` と `I_SetPalette(PLAYPAL)` を呼ぶ。どちらも Chocolate Doom が
@@ -99,17 +105,26 @@ qemu-system-sh4eb -M hobicom -bios sdboot.bin \
 
 ### バックエンド `hobicom/hobicom_main.c`
 
-doom-hobicom の `hobicom/doomgeneric_hobicom.c` から写して簡単にした（3D と 2D をレイヤに分けない、複数 CPU で描かない）。
+doom-hobicom の `hobicom/doomgeneric_hobicom.c` から写して簡単にした（まだ複数 CPU で描かない）。
 
-- 画面: Heretic は CPU 専用メモリ（`0x0100_0000`、待ちなし）の 320×200 に描く。1 フレームごとに DMA で DDR3 の裏の画面
-  （320×240 の上下 20 行の帯の間）へ送り、帰線の割り込み（ベクタ 0x40）でレイヤ 0（8bpp）の BASE を切り替える（3 枚）
+- 画面: レイヤ 0 = 3D、レイヤ 1 = 2D（ステータスバー・メッセージ・メニュー・タイトル・自動地図・画面の枠。インデックス 0 が透明）、
+  どちらも 8bpp で同じパレット。3D は CPU 専用メモリ（`0x0100_0000`、待ちなし）の 320×200 に、2D は表示しない作業用のバッファ
+  （DDR3、`I_VideoBuffer`）に描く。1 フレームごとに DMA で DDR3 の裏の画面（320×240 の上下 20 行の帯の間）へ送り、
+  帰線の割り込み（ベクタ 0x40）でレイヤ 0 / 1 の BASE を切り替える（3 枚ずつ）。3D を描かないフレーム（タイトル・
+  自動地図・集計画面）はレイヤ 1 だけを不透明で出す
+- **3D と 2D を分ける** `hobicom/layers.c`（doom-hobicom の物から写した。`--wrap` で包む）: `R_InitBuffer` で 3D の描き先を
+  CPU 専用メモリへ。`R_RenderPlayerView` の前に 2D の 3D の範囲を DMA で 0（透明）に塗り始める（Heretic は「3D が上書きする」
+  ことでメッセージやメニューを消しているので）。**DOOM と違うところ**: Heretic は画面を小さくしたときの枠
+  （`R_DrawViewBorder` / `R_DrawTopBorder`）を `R_RenderPlayerView` の中で 2D に描き、3D の範囲まで床の模様で塗る
+  （3D があとで上書きする前提）。この 2 つも包み、塗り終わるのを待ってから描き、描いたあと 3D の範囲を塗り直す。
+  Heretic には DOOM の wipe（画面が溶ける切り替え）が無いので、その分の合成は要らない
 - **縦 1.2 倍**: 原作は 320×200 を 4:3 の画面に出していたので、ラスタ割り込み（ベクタ 0x43）でライン 6k+2 ごとに SCRY を 1 戻し、
   5 行ごとに 1 行を 2 回出す。`-hbnostretch` で等倍（上下に黒い帯、レイヤ 2 のマスクで塞ぐ）
 - キー: KBD（`0x0200_00C0`）の make/break FIFO。修飾キーは STATUS の差分。FC パッドも読む。DOOM より足したキー:
   `[` `]`（道具）、PgUp / PgDn / Ins / Del / Home / End（上下を見る・飛ぶ）、記号
 - スタックは共有メモリの上の端 16KB（`0x0203_C000-FFFF`）
 - 終わるとき（timedemo の結果、I_Error など）はレイヤを消してテキスト面だけを見せる
-- `-DHEADLESS`（`make headless`）: 表示も入力も無し。毎フレーム画面のハッシュ（FNV-1a）を取り、終わりに UART へ
+- `-DHEADLESS`（`make headless`）: 表示も入力も無し。毎フレーム 3D と 2D を合成した絵（ハードと同じ規則）のハッシュ（FNV-1a）を取り、終わりに UART へ
   `HEADLESS frames=N gametic=T hash=H`。時刻は呼ばれるたびに 1ms 進む偽物なので毎回同じフレーム列になる
 
 写した物（いずれ DOOM・Wolfenstein 3D と共通の「移植の道具箱」に切り出す予定）:
@@ -118,6 +133,7 @@ doom-hobicom の `hobicom/doomgeneric_hobicom.c` から写して簡単にした�
 |---|---|
 | `src/*.c` / `src/*.h` | `doomgeneric/` の共通部分 |
 | `hobicom/hobicom_main.c` | `hobicom/doomgeneric_hobicom.c`（画面の切り替え・縦 1.2 倍・キー・スタック・引数のファイル） |
+| `hobicom/layers.c` / `hobicom/hb.h` | `hobicom/layers.c` / `hobicom/hb.h`（帯に分ける部分と wipe を除いた。枠の 2 つを足した） |
 | `hobicom/syscalls.c` | `hobicom/syscalls.c`（そのまま） |
 | `hobicom/heretic.ld.S` | `hobicom/doom.ld.S`（`.fasttext` と `.iramK` を除いた） |
 
@@ -127,6 +143,12 @@ doom-hobicom の `hobicom/doomgeneric_hobicom.c` から写して簡単にした�
   （`6dcf3c22`、この .SYS で）。ハッシュは同じ .SYS どうしでしか比べられない（doom-hobicom の README と同じ理由）
 - 画面あり: タイトル（TITLE → 注意書き）、デモ再生（ステータスバーつき）、メニュー、新しいゲーム（難しさを選ぶ）、撃つ、
   セーブ（`/SAVEGAME/HTICSAV0.HSG`、「GAME SAVED」が出る）
+
+### 3D と 2D を別のレイヤに（2026-12-02、QEMU）
+
+- **表示なしの timedemo で、合成した絵がレイヤに分ける前と全フレーム同じ**（500 フレームごとのハッシュも最後の `6dcf3c22` も同じ）。
+  ハッシュが同じ .SYS どうしでしか比べられないのは、絵の読み違い（DOOM の「既知のずれ」）があるときだけで、ここでは同じになった
+- 画面あり: 普通の大きさ、小さくした画面（枠）、全画面（ステータスバーの代わりの数字）、自動地図
 
 ## 確かめたこと（2026-12-02、実機）
 
@@ -142,7 +164,7 @@ DOOM の移植の同じ形の版（`.fasttext` なし、freedoom2 demo1）は 6.
 
 1. デモが一周するか、FC パッド
 2. デモが原作と同じに再生されているかを確かめる（ほかの機械で同じソースを組んで、終わりのプレイヤーの位置などを比べる）
-3. 3D と 2D を別のレイヤに（DOOM の `layers.c`）。Heretic はステータスバー・インベントリ・上の道具の表示が DOOM と違うので切り分けを見直す
+3. 実機でレイヤに分けた版を確かめる（timedemo の fps、画面の大きさを変える、全画面、自動地図）。レベルの終わりの集計画面
 4. 複数 CPU で 3D を縦の帯に分けて描く（`r_*.c` を複製する形。半透明の物体・流れる床が帯で崩れないか）
 5. 効果音（DOOM の `sound.c` の形）、音楽（まず OPLL、そのあと dbopl で原作の AdLib の音色に）
 6. 設定ファイルの名前: 起動のログが `saving config in .heretic.cfg` と言う（設定のディレクトリ `.` と `heretic.cfg` が `/` 無しでつながる）。

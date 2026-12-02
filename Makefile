@@ -31,7 +31,10 @@ HB_CFLAGS  = $(CFLAGS) -Wall -Wextra -Wno-unused-parameter -I src
 
 B        ?= build
 
-LDFLAGS  = $(ARCH) -nostartfiles -T $(B)/heretic.ld -Wl,--gc-sections -Wl,--no-warn-rwx-segments
+# 3D と 2D をレイヤに分ける (hobicom/layers.c) ために包む関数
+LAYER_WRAP = R_InitBuffer R_RenderPlayerView R_DrawViewBorder R_DrawTopBorder
+LDFLAGS  = $(ARCH) -nostartfiles -T $(B)/heretic.ld -Wl,--gc-sections -Wl,--no-warn-rwx-segments \
+           $(foreach f,$(LAYER_WRAP),-Wl,--wrap=$(f))
 # fpu_hw.S / div_hw.S は libgcc の浮動小数 / 32bit 割り算を横取りするので -lgcc より前
 LIBS     = -lc -lm -lgcc
 
@@ -44,7 +47,7 @@ HTC_SRC = $(filter-out deh_% heretic_icon,$(basename $(notdir $(wildcard src/her
 
 CMN_OBJ  = $(addprefix $(B)/cmn/, $(addsuffix .o, $(CMN_SRC)))
 HTC_OBJ  = $(addprefix $(B)/htc/, $(addsuffix .o, $(HTC_SRC)))
-SYS_OBJ  = $(B)/crt0_ddr3.o $(B)/fpu_hw.o $(B)/div_hw.o $(B)/syscalls.o $(B)/compat.o
+SYS_OBJ  = $(B)/crt0_ddr3.o $(B)/fpu_hw.o $(B)/div_hw.o $(B)/syscalls.o $(B)/compat.o $(B)/layers.o
 
 all: $(B)/HERETIC.SYS
 headless: $(B)/HTICHL.SYS
@@ -61,15 +64,19 @@ $(B)/syscalls.o: hobicom/syscalls.c
 	@mkdir -p $(B)
 	$(CC) $(HB_CFLAGS) -c $< -o $@
 
+$(B)/layers.o: hobicom/layers.c hobicom/hb.h
+	@mkdir -p $(B)
+	$(CC) $(HB_CFLAGS) -c $< -o $@
+
 $(B)/compat.o: hobicom/compat.c
 	@mkdir -p $(B)
 	$(CC) $(HB_CFLAGS) -c $< -o $@
 
-$(B)/backend.o: hobicom/hobicom_main.c
+$(B)/backend.o: hobicom/hobicom_main.c hobicom/hb.h
 	@mkdir -p $(B)
 	$(CC) $(HB_CFLAGS) -c $< -o $@
 
-$(B)/backend_hl.o: hobicom/hobicom_main.c
+$(B)/backend_hl.o: hobicom/hobicom_main.c hobicom/hb.h
 	@mkdir -p $(B)
 	$(CC) $(HB_CFLAGS) -DHEADLESS -c $< -o $@
 

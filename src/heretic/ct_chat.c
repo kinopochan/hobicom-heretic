@@ -21,6 +21,7 @@
 #include <ctype.h>
 
 #include "doomdef.h"
+#include "i_swap.h"
 #include "doomkeys.h"
 
 #include "deh_str.h"
@@ -357,7 +358,7 @@ void CT_Drawer(void)
                                        chat_msg[consoleplayer][i] - 33,
                                        PU_CACHE);
                 V_DrawPatch(x, 10, patch);
-                x += patch->width;
+                x += SHORT(patch->width);
             }
         }
         V_DrawPatch(x, 10, W_CacheLumpName(DEH_String("FONTA59"), PU_CACHE));
@@ -424,7 +425,7 @@ void CT_AddChar(int player, char c)
     else
     {
         patch = W_CacheLumpNum(FontABaseLump + c - 33, PU_CACHE);
-        msglen[player] += patch->width;
+        msglen[player] += SHORT(patch->width);
     }
 }
 
@@ -453,7 +454,7 @@ void CT_BackSpace(int player)
     else
     {
         patch = W_CacheLumpNum(FontABaseLump + c - 33, PU_CACHE);
-        msglen[player] -= patch->width;
+        msglen[player] -= SHORT(patch->width);
     }
     chat_msg[player][msgptr[player]] = 0;
 }

@@ -1,16 +1,19 @@
 /* hobicom_main.c -- ほびこん用の doomgeneric のバックエンド (Heretic)。DG_* と main
  *
- * doom-hobicom の hobicom/doomgeneric_hobicom.c から写して、段階 1 (CPU 1 個) 向けに簡単にした物。
- * まだ 3D と 2D をレイヤに分けない (DOOM の layers.c に当たる物は無い) し、複数 CPU で描かない。
+ * doom-hobicom の hobicom/doomgeneric_hobicom.c から写して簡単にした物 (まだ複数 CPU で描かない)。
  *
- *   普通 (既定)   Heretic は CPU 専用メモリ (0x0100_0000、待ちなし) の 320x200 (I_VideoBuffer) に描く。
- *                1 フレームごとに DMA で DDR3 の裏の画面 (320x240 の上下 20 行の帯の間) へ送り、
- *                帰線の割り込みでレイヤ 0 (8bpp) の BASE を裏に切り替える (3 枚: 表示中・予約・描いている途中)。
+ *   普通 (既定)   3D はレイヤ 0、2D (ステータスバー・メッセージ・メニュー・タイトル・枠など) はレイヤ 1
+ *                (手前、インデックス 0 = 透明)。どちらも 8bpp、パレットは両方のレイヤに同じ 256 色。
+ *                3D は CPU 専用メモリ (HB_VBUF3D、待ちなし) に描き (layers.c が ylookup を向け直す)、
+ *                2D は I_VideoBuffer = 表示しない作業用のバッファ (DDR3) に描く。1 フレームごとに DMA で
+ *                DDR3 の裏の画面 (320x240 の上下 20 行の帯の間) へ送り、帰線の割り込みでレイヤ 0 / 1 の BASE を
+ *                裏に切り替える (3 枚: 表示中・予約・描いている途中)。3D を描かなかったフレーム (タイトル・
+ *                自動地図・幕間など) はレイヤ 1 だけを不透明で出す。
  *                縦 1.2 倍 (原作の 4:3): ラスタ割り込みでライン 6k+2 ごとに SCRY を 1 戻す。-hbnostretch で等倍
  *                (上下に黒い帯。レイヤ 2 のマスクで塞ぐ)。キーは KBD の make/break FIFO、FC パッドも読む
- *   -DHEADLESS    表示も入力も無し。毎フレーム I_VideoBuffer のハッシュを取り、終わったらフレーム数と
- *                ハッシュを出す。時刻は呼ばれるたびに 1ms 進む偽物なので、-timedemo は毎回同じフレーム列に
- *                なる (実機と QEMU の突き合わせ用。同じ .SYS どうしで比べる)
+ *   -DHEADLESS    表示も入力も無し。毎フレーム 3D と 2D を合成した絵 (hb_composite、ハードと同じ規則) の
+ *                ハッシュを取り、終わったらフレーム数とハッシュを出す。時刻は呼ばれるたびに 1ms 進む偽物なので、
+ *                -timedemo は毎回同じフレーム列になる (実機と QEMU の突き合わせ用。同じ .SYS どうしで比べる)
  *
  * 引数: SD のルートに HERETIC.ARG があれば、その中身を空白・改行で分けて引数にする
  * (例 "-iwad /HERETIC1.WAD -timedemo demo1")。無ければ既定 (-iwad /HERETIC1.WAD、HEADLESS はそれに
@@ -26,6 +29,7 @@
 #include "m_argv.h"
 #include "iocs.h"
 #include "hwmap.h"
+#include "hb.h"
 
 typedef volatile uint32_t vu32;
 
@@ -35,17 +39,24 @@ typedef volatile uint32_t vu32;
 #define FB_H   240u
 #define BAND   ((FB_H - SCR_H) / 2u)                /* 上下の帯 20 行 */
 
-/* Heretic が描くバッファ (CPU 専用メモリ、64,000 バイト)。DDR3 に直接描くと、書き込みがキャッシュを
- * 素通しして毎回 DDR3 まで行く (write-through)。QEMU の表示なし版も同じ番地を使う */
-#define VBUF ((unsigned char *)0x01000000u)
-unsigned char *DG_VideoBuffer(void) { return VBUF; }
-
 extern int gametic;
+extern int viewwindowx, viewwindowy, scaledviewwidth, viewheight;   /* 3D の範囲 (r_draw.c / r_main.c) */
 
 #ifdef HEADLESS
 /* ======================================================================
  * 表示なし: フレームごとのハッシュ (FNV-1a)
  * ====================================================================== */
+static uint8_t buf2d[HB_W * HB_H];                 /* 2D (I_VideoBuffer) */
+unsigned char *DG_VideoBuffer(void) { return buf2d; }
+
+void hb_clear2d_view_start(void)
+{
+    int y;
+    for (y = viewwindowy; y < viewwindowy + viewheight; y++)
+        memset(buf2d + y * HB_W + viewwindowx, 0, scaledviewwidth);
+}
+void hb_clear2d_view_wait(void) { }
+
 static uint32_t frames, hash = 2166136261u;
 static uint32_t fake_ms;
 
@@ -58,8 +69,11 @@ void DG_Init(void) { atexit(report); }
 
 void DG_DrawFrame(void)
 {
+    static uint8_t comp[HB_W * HB_H];
     unsigned int i;
-    for (i = 0; i < SCR_W * SCR_H; i++) { hash ^= VBUF[i]; hash *= 16777619u; }
+    hb_composite(comp, hb_rendered);
+    for (i = 0; i < HB_W * HB_H; i++) { hash ^= comp[i]; hash *= 16777619u; }
+    hb_rendered = 0;
     frames++;
     if ((frames % 500u) == 0) printf("F %lu %08lx\n", (unsigned long)frames, (unsigned long)hash);
 }
@@ -74,7 +88,7 @@ static const char *const default_args[] = {
 
 #else
 /* ======================================================================
- * 普通: レイヤ 0 (8bpp) に全部
+ * 普通: レイヤ 0 = 3D、レイヤ 1 = 2D (どちらも 8bpp)
  * ====================================================================== */
 #define GLYR        ((vu32 *)0x0B000200u)   /* レイヤ n = GLYR[n*8 + k]: BASE / STRIDE / VHEIGHT / SCRX / SCRY / KEYCOL */
 #define GCOM        ((vu32 *)0x0B000280u)   /* CTRL / BACKDROP */
@@ -84,25 +98,31 @@ static const char *const default_args[] = {
 /* CTRL: [3:0] 表示 [7:4] 透過を使う (8bpp はインデックス 0) [15:8] モード欄 (レイヤ n は [9+2n:8+2n]、01 = 8bpp)。
  * レイヤ 2 は上下の帯を黒で塞ぐマスク (帯の行 = 1、ほかは 0 = 透明)。Heretic はダメージやアイテムでパレット全体を
  * 色づけするので、レイヤ 0 のパレットの 0 番で塗った帯まで色が付く。レイヤ 2 のパレット (1 番 = 黒) は書き換えない */
-#define CTRL_MODES   ((1u << 8) | (1u << 12))
-#define CTRL_MASK    (0x04u | (1u << 6))
-#define CTRL_NORMAL  (CTRL_MODES | 0x01u)
+#define CTRL_MODES   ((1u << 8) | (1u << 10) | (1u << 12))
+#define CTRL_MASK    (0x04u | (1u << 6))                    /* レイヤ 2 を表示、インデックス 0 が透明 */
+#define CTRL_3D_2D   (CTRL_MODES | 0x03u | (1u << 5))       /* レイヤ 0 と 1、1 はインデックス 0 が透明 */
+#define CTRL_2D_ONLY (CTRL_MODES | 0x02u)                   /* レイヤ 1 だけ、不透明 */
 
 /* DMA (0x0B00_0300、CPU ごと)。SRC / DST の上位 8bit が 0x01 なら CPU 専用メモリ */
 #define DMA_DST     (*(vu32 *)0x0B000300u)
 #define DMA_SIZE    (*(vu32 *)0x0B000304u)  /* [15:0] 幅 (16bit 画素) [31:16] 高さ */
 #define DMA_STRIDE  (*(vu32 *)0x0B000308u)
+#define DMA_FILL    (*(vu32 *)0x0B00030Cu)
 #define DMA_CTRL    (*(vu32 *)0x0B000314u)  /* [0] commit [2:1] モード (0 = 塗り、2 = ワードコピー) */
 #define DMA_STATUS  (*(vu32 *)0x0B000318u)  /* [0] busy */
 #define DMA_SRC     (*(vu32 *)0x0B000320u)
 #define DMA_SSTRIDE (*(vu32 *)0x0B000324u)
 #define DMA_KEYCOL  (*(vu32 *)0x0B000328u)  /* [16] 色キーを使う */
 
-/* DDR3 の画面 3 枚。レイヤの BASE は 128bit 語の番号なので 16 バイト境界に置く。帯は 0 のまま */
+/* DDR3 の画面 3 枚ずつ。レイヤの BASE は 128bit 語の番号なので 16 バイト境界に置く。帯は 0 のまま */
 #define NFB 3
-static uint8_t fb[NFB][FB_W * FB_H] __attribute__((aligned(16)));
+static uint8_t fb3d[NFB][FB_W * FB_H] __attribute__((aligned(16)));   /* レイヤ 0 */
+static uint8_t fb2d[NFB][FB_W * FB_H] __attribute__((aligned(16)));   /* レイヤ 1 */
+static uint8_t work2d[HB_W * HB_H] __attribute__((aligned(16)));    /* 2D の作業用 (I_VideoBuffer、表示しない) */
 static uint8_t fbmask[FB_W * FB_H] __attribute__((aligned(16)));   /* レイヤ 2、帯のマスク */
 static int back;                  /* 次に DMA で書く方 (表示中でも予約中でもない) */
+
+unsigned char *DG_VideoBuffer(void) { return work2d; }
 
 /* ---- 帰線の割り込みで表示を切り替える / 縦 1.2 倍 (doom-hobicom と同じ) ----
  * BASE と CTRL はラインごとのフェッチ開始で効く (帰線を待たない) ので、帰線の割り込み (ベクタ 0x40) の中で書く。
@@ -113,6 +133,7 @@ static int stretch;
 static volatile int rk;
 static volatile int shown;
 static volatile int flip_idx = -1;
+static volatile uint32_t flip_ctrl;         /* 切り替えるときの CTRL */
 static uint32_t vectab[256] __attribute__((aligned(1024)));
 
 #pragma GCC optimize ("no-delayed-branch")
@@ -122,12 +143,15 @@ void __attribute__((interrupt_handler)) vbl_isr(void)
     IRQ_PEND = 0x01u;
     i = flip_idx;
     if (i >= 0) {
-        GLYR[0] = ((uint32_t)fb[i] - 0x20000000u) / 16u;
+        GLYR[0 * 8 + 0] = ((uint32_t)fb3d[i] - 0x20000000u) / 16u;
+        GLYR[1 * 8 + 0] = ((uint32_t)fb2d[i] - 0x20000000u) / 16u;
+        GCOM[0] = flip_ctrl;
         shown = i;
         flip_idx = -1;
     }
     if (stretch) {
-        GLYR[4] = BAND;
+        GLYR[0 * 8 + 4] = BAND;
+        GLYR[1 * 8 + 4] = BAND;
         rk = 0;
         LINECMP = 2u;
     }
@@ -139,7 +163,8 @@ void __attribute__((interrupt_handler)) raster_isr(void)
     k = (uint32_t)++rk;           /* ライン 6(k-1)+2 */
     y = BAND + FB_H - k;          /* SCRY = BAND - k を 240 で折り返す */
     if (y >= FB_H) y -= FB_H;
-    GLYR[4] = y;
+    GLYR[0 * 8 + 4] = y;
+    GLYR[1 * 8 + 4] = y;
     y = 6u * k + 2u;
     LINECMP = y < FB_H ? y : FB_H;    /* 240 = 一致しない (このフレームはおしまい) */
 }
@@ -185,6 +210,17 @@ static void irq_stop(void)
     __asm__ volatile ("ldc %0, vbr" : : "r"(vbr0));
 }
 
+/* 2D の 3D の範囲を 0 に (DMA の塗り)。3D は CPU 専用メモリに描くので、その間に DMA が DDR3 を塗れる */
+void hb_clear2d_view_start(void)
+{
+    DMA_DST    = (uint32_t)(work2d + viewwindowy * HB_W + viewwindowx);
+    DMA_SIZE   = ((uint32_t)viewheight << 16) | ((uint32_t)scaledviewwidth / 2u);
+    DMA_STRIDE = HB_W;
+    DMA_FILL   = 0;
+    DMA_CTRL   = 1u;
+}
+void hb_clear2d_view_wait(void) { while (DMA_STATUS & 1u) { } }
+
 /* 終わるとき (timedemo の結果、I_Error など) はレイヤを消して、テキスト面 (stdout / stderr の出先) だけを
  * 黒地で見せる。実機は UART を読む手段が無いので、結果はテキスト面で読む */
 static uint32_t frames_drawn, first_frame_ms;
@@ -209,20 +245,25 @@ static void layer_init(int n, uint8_t *buf)
 void DG_Init(void)
 {
     atexit(show_text_only);
-    memset(fb, 0, sizeof(fb));
+    memset(fb3d, 0, sizeof(fb3d));
+    memset(fb2d, 0, sizeof(fb2d));
+    memset(work2d, 0, sizeof(work2d));
     memset(fbmask, 0, sizeof(fbmask));
     memset(fbmask, 1, BAND * FB_W);                                 /* 上の帯 */
     memset(fbmask + (BAND + SCR_H) * FB_W, 1, BAND * FB_W);         /* 下の帯 */
     PAL8[2 * 256 + 1] = 0x0000u;                                    /* レイヤ 2 の 1 番 = 黒 */
-    layer_init(0, fb[0]);
+    layer_init(0, fb3d[0]);
+    layer_init(1, fb2d[0]);
     layer_init(2, fbmask);
     stretch = !M_CheckParm("-hbnostretch");
-    if (stretch)
-        GLYR[4] = BAND;
+    if (stretch) {                /* 帰線の割り込みが来るまでの最初のフレームも、画像の先頭から */
+        GLYR[0 * 8 + 4] = BAND;
+        GLYR[1 * 8 + 4] = BAND;
+    }
     back = 1;
     shown = 0;
     GCOM[1] = 0x0000u;                                              /* BACKDROP 黒 */
-    GCOM[0] = stretch ? CTRL_NORMAL : (CTRL_NORMAL | CTRL_MASK);
+    GCOM[0] = stretch ? CTRL_2D_ONLY : (CTRL_2D_ONLY | CTRL_MASK);
     irq_init();
 }
 
@@ -230,7 +271,8 @@ static int text_cleared;
 
 void DG_DrawFrame(void)
 {
-    uint32_t sr;
+    int with3d = hb_rendered;
+    uint32_t ctrl, sr;
     int i;
 
     if (!frames_drawn++)
@@ -243,26 +285,45 @@ void DG_DrawFrame(void)
         for (i = 0; i < 256; i++) {
             /* struct color はビットフィールドなので名前で読む (ビッグエンディアンでは並びが逆) */
             uint32_t r = colors[i].r, g = colors[i].g, b = colors[i].b;
-            PAL8[i] = ((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3);   /* レイヤ 0 */
+            uint32_t c = ((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3);
+            PAL8[i] = c;                          /* レイヤ 0 */
+            PAL8[256 + i] = c;                    /* レイヤ 1 */
         }
         palette_changed = false;
     }
-    /* CPU 専用メモリの 320x200 を、裏の画面の帯の間へ (ワードコピー、色キーなし)。次のフレームを描き始める前に
-     * 読み終わっていること */
-    DMA_DST     = (uint32_t)(fb[back] + BAND * FB_W);
-    DMA_SIZE    = ((uint32_t)SCR_H << 16) | (SCR_W / 2u);
+    if (with3d) {
+        /* CPU 専用メモリの 3D の範囲を、裏の画面の同じ場所へ (ワードコピー、色キーなし)。待つのは下で 2D と
+         * まとめて: 次のフレームを CPU 専用メモリに描き始める前に読み終わっていること */
+        uint32_t off = (uint32_t)viewwindowy * FB_W + (uint32_t)viewwindowx;
+        DMA_DST     = (uint32_t)(fb3d[back] + BAND * FB_W + off);
+        DMA_SIZE    = ((uint32_t)viewheight << 16) | ((uint32_t)scaledviewwidth / 2u);
+        DMA_STRIDE  = FB_W;
+        DMA_SRC     = (uint32_t)(HB_VBUF3D + off);
+        DMA_SSTRIDE = HB_W;
+        DMA_KEYCOL  = 0;
+        DMA_CTRL    = (2u << 1) | 1u;
+    }
+    /* 2D の作業用バッファを、レイヤ 1 の裏の画面の帯の間へ (DDR3 どうしの DMA)。3D の DMA と続けて積み、
+     * まとめて待つ。次のフレームで Heretic が作業用バッファに描き始める前に読み終わっていること */
+    DMA_DST     = (uint32_t)(fb2d[back] + BAND * FB_W);
+    DMA_SIZE    = ((uint32_t)HB_H << 16) | (HB_W / 2u);
     DMA_STRIDE  = FB_W;
-    DMA_SRC     = (uint32_t)VBUF;
-    DMA_SSTRIDE = SCR_W;
+    DMA_SRC     = (uint32_t)work2d;
+    DMA_SSTRIDE = HB_W;
     DMA_KEYCOL  = 0;
     DMA_CTRL    = (2u << 1) | 1u;
     while (DMA_STATUS & 1u) { }
+    ctrl = with3d ? CTRL_3D_2D : CTRL_2D_ONLY;
+    if (!stretch)
+        ctrl |= CTRL_MASK;        /* 等倍のときは上下の帯をレイヤ 2 で塞ぐ */
     /* 帰線の割り込みに切り替えを予約して、次に描く画面を選ぶ (表示中でも予約中でもない方) */
     sr = irq_mask();
+    flip_ctrl = ctrl;
     flip_idx = back;
     for (i = 0; i < NFB && (i == shown || i == back); i++) { }
     back = i;
     irq_restore(sr);
+    hb_rendered = 0;
 }
 
 void DG_SleepMs(uint32_t ms)
